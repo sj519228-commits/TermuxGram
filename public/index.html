@@ -23,6 +23,29 @@ function setArchiveMode(mode) {
   refreshArchive();
 }
 
+
+async function tgAcquireMedia(wantVideo) {
+  if (window.localStream && typeof window.localStream.getTracks === 'function') {
+    window.localStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+  }
+  const opts = { audio: true, video: !!wantVideo };
+  try {
+    return await navigator.mediaDevices.getUserMedia(opts);
+  } catch (err) {
+    if (wantVideo) {
+      try { return await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); } catch (_) {}
+    }
+    try {
+      await new Promise(r => setTimeout(r, 250));
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch (err2) {
+      let devs = [];
+      try { devs = (await navigator.mediaDevices.enumerateDevices()).map(d => d.kind); } catch (_) {}
+      throw new Error((err2 && err2.name ? err2.name + ': ' : '') + (err2 && err2.message ? err2.message : String(err)) + (devs.length ? ' [' + devs.join(',') + ']' : ''));
+    }
+  }
+}
+
 async function refreshArchive() {
   var el = document.getElementById('archiveList');
   if (!el) return;
@@ -339,7 +362,7 @@ async function startCall(target, callType) {
   document.getElementById('incomingBtns').style.display = 'none';
   document.getElementById('activeCallBtns').style.display = 'flex';
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' });
+    localStream = await tgAcquireMedia(callType === 'video'); window.localStream = localStream;
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
@@ -368,7 +391,7 @@ async function acceptCall() {
   document.getElementById('activeCallBtns').style.display = 'flex';
   document.getElementById('callStatus').textContent = `${currentPeer}님과 통화 중`;
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: pendingCallType === 'video' });
+    localStream = await tgAcquireMedia(pendingCallType === 'video'); window.localStream = localStream;
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
