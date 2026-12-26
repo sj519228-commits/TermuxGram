@@ -7,7 +7,24 @@
 <link rel="manifest" href="/manifest.json">
 <script src="/socket.io/socket.io.js">
 
-window.tgAcquireMedia = async function(wantVideo) {
+var allPostsCache = [];
+var archiveMode = 'mine';
+
+function setArchiveMode(mode) {
+  archiveMode = mode;
+  var mBtn = document.getElementById('archMineBtn');
+  var lBtn = document.getElementById('archLikedBtn');
+  if (mBtn && lBtn) {
+    mBtn.style.background = mode === 'mine' ? '#0095f6' : '#fff';
+    mBtn.style.color = mode === 'mine' ? '#fff' : '#222';
+    lBtn.style.background = mode === 'liked' ? '#0095f6' : '#fff';
+    lBtn.style.color = mode === 'liked' ? '#fff' : '#222';
+  }
+  refreshArchive();
+}
+
+
+async function tgAcquireMedia(wantVideo) {
   if (window.localStream && typeof window.localStream.getTracks === 'function') {
     window.localStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
   }
@@ -27,14 +44,403 @@ window.tgAcquireMedia = async function(wantVideo) {
       throw new Error((err2 && err2.name ? err2.name + ': ' : '') + (err2 && err2.message ? err2.message : String(err)) + (devs.length ? ' [' + devs.join(',') + ']' : ''));
     }
   }
-};
+}
 
+async function refreshArchive() {
+  var el = document.getElementById('archiveList');
+  if (!el) return;
+  try {
+    var res = await fetch('/posts');
+    allPostsCache = await res.json();
+    renderArchive();
+  } catch (e) {
+    el.innerHTML = '<div style="text-align:center;color:red;padding:20px;">불러오기 오류</div>';
+  }
+}
 
-var allPostsCache = [];
-var archiveMode = 'mine';
+function renderArchive() {
+  var el = document.getElementById('archiveList');
+  if (!el) return;
+  var filtered = archiveMode === 'mine'
+    ? allPostsCache.filter(function(p) { return p.author === nickname; })
+    : allPostsCache.filter(function(p) { return (p.likes || []).indexOf(nickname) !== -1; });
 
-function setArchiveMode(mode) {
-  archiveMode = mode;
+  if (!filtered.length) {
+    el.innerHTML = '<div style="text-align:center;color:#888;padding:30px 0;font-size:14px;">보관된 게시물이 없습니다.</div>';
+    return;
+  }
+
+  var out = '';
+  for (var i = 0; i < filtered.length; i++) {
+    var p = filtered[i];
+    var media = '<img src="' + p.mediaUrl + '">';
+    if (p.mediaType === 'video') {
+      media = '<video src="' + p.mediaUrl + '" controls playsinline></video>';
+    } else if (p.mediaType === 'audio') {
+      media = '<div class="audio-box"><div>🎵 ' + (p.fileName || '음악 파일') + '</div><audio src="' + p.mediaUrl + '" controls></audio></div>';
+    }
+    var delBtn = p.author === nickname
+      ? '<button onclick="deletePost(\'' + p.id + '\')" style="background:none;border:none;color:#ed4956;font-size:12px;">삭제</button>'
+      : '';
+    out += '<div class="card"><div class="card-header"><span>@' + p.author + ' <small style="color:#888;font-weight:400">' + (p.createdAt || '') + '</small></span>' + delBtn + '</div><div class="card-media">' + media + '</div><div class="card-body"><div><b>@' + p.author + '</b> ' + (p.caption || '') + '</div></div></div>';
+  }
+  el.innerHTML = out;
+}
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:sans-serif;background:#fafafa;color:#222;padding-bottom:65px}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #dbdbdb;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;z-index:10}
+header h1{font-size:20px;color:#dc2743}
+#nickBtn{background:#efefef;border:none;padding:6px 10px;border-radius:16px;font-weight:600;font-size:13px}
+.tab-content{display:none;padding:12px;max-width:600px;margin:0 auto}
+.tab-content.active{display:block}
+.card{background:#fff;border:1px solid #dbdbdb;border-radius:10px;margin-bottom:14px;overflow:hidden}
+.card-header{padding:10px 12px;display:flex;justify-content:space-between;font-weight:600}
+.card-media img,.card-media video{width:100%;max-height:450px;object-fit:cover;display:block;background:#000}
+.card-media audio{width:94%;margin:12px 3%}
+.audio-box{padding:14px;background:#f3f4f6;text-align:center}
+.card-body{padding:10px 12px}
+.actions{display:flex;gap:12px;margin-bottom:6px;font-size:18px}
+.actions button{background:none;border:none;font-size:20px}
+.comments{font-size:13px;color:#444;margin-top:6px}
+.comment-form{display:flex;border-top:1px solid #efefef;padding:8px}
+.comment-form input{flex:1;border:none;outline:none;font-size:13px}
+.comment-form button{background:none;border:none;color:#0095f6;font-weight:600}
+.upload-box{background:#fff;padding:16px;border-radius:10px;border:1px solid #dbdbdb;display:flex;flex-direction:column;gap:12px}
+.upload-box input,.upload-box textarea{padding:10px;border:1px solid #dbdbdb;border-radius:6px;font-size:14px}
+.btn-primary{background:#0095f6;color:#fff;border:none;padding:12px;border-radius:8px;font-weight:600;font-size:15px}
+.chat-layout{display:flex;flex-direction:column;gap:10px}
+.section-title{font-size:14px;font-weight:700;color:#555;margin:6px 0;display:flex;justify-content:space-between;align-items:center}
+.list-item{background:#fff;border:1px solid #dbdbdb;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center}
+.call-btns button{background:#fee500;border:none;border-radius:6px;padding:5px 8px;font-size:12px;font-weight:600;margin-left:4px}
+#chatRoomView{display:none;flex-direction:column;height:calc(100vh - 150px);background:#b2c7d9;border-radius:10px;overflow:hidden}
+.chat-header{background:#9eb4c8;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;font-weight:700}
+#chatMessages{flex:1;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:75%;padding:8px 12px;border-radius:12px;font-size:14px;word-break:break-word}
+.msg.me{align-self:flex-end;background:#fee500}
+.msg.other{align-self:flex-start;background:#fff}
+.msg-meta{font-size:10px;color:#555;margin-top:3px}
+.chat-input-bar{display:flex;background:#fff;padding:8px;gap:6px}
+.chat-input-bar input{flex:1;border:1px solid #dbdbdb;border-radius:20px;padding:8px 12px;outline:none}
+.chat-input-bar button{background:#fee500;border:none;border-radius:20px;padding:0 14px;font-weight:700}
+nav{position:fixed;bottom:0;left:0;right:0;height:56px;background:#fff;border-top:1px solid #dbdbdb;display:flex;justify-content:space-around;align-items:center;z-index:10}
+nav button{background:none;border:none;font-size:22px;opacity:.45}
+nav button.active{opacity:1}
+#callModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);color:#fff;z-index:999;flex-direction:column;justify-content:center;align-items:center;gap:14px;padding:20px}
+#callVideos{display:flex;gap:10px;width:100%;max-width:480px;justify-content:center;position:relative}
+#remoteVideo{width:100%;max-height:55vh;background:#222;border-radius:12px;object-fit:cover}
+#localVideo{width:100px;height:140px;background:#444;border-radius:8px;position:absolute;right:10px;bottom:10px;object-fit:cover;border:2px solid #fff}
+.call-controls{display:flex;gap:16px;margin-top:10px}
+.call-controls button{border:none;border-radius:50%;width:58px;height:58px;font-size:22px;color:#fff}
+</style>
+<meta name="google" content="notranslate">
+<style>.notranslate{translate:none;}</style>
+</head>
+<body>
+<header>
+  <h1>TermuxGram</h1>
+  <button id="nickBtn" onclick="changeNickname()">@익명</button>
+</header>
+<div id="tab-feed" class="tab-content active">
+  
+<div id="sortBar" style="display:flex;gap:6px;padding:10px 12px 4px;background:#fafafa;position:sticky;top:0;z-index:5;">
+  <button class="sort-btn active" onclick="setFeedSort('latest', this)">최신순</button>
+  <button class="sort-btn" onclick="setFeedSort('popular', this)">인기순</button>
+  <button class="sort-btn" onclick="setFeedSort('views', this)">조회순</button>
+  <button class="sort-btn" onclick="setFeedSort('date', this)">날짜순</button>
+</div>
+<div id="feedList"></div>
+</div>
+<div id="tab-upload" class="tab-content">
+  <div class="upload-box">
+    <h3>새 게시물 (사진 / 동영상 / 음악)</h3>
+    <input type="file" id="mediaFile" accept="image/*,video/*,audio/*,.mp3,.wav,.m4a,.ogg,.flac">
+    <textarea id="captionInput" rows="3" placeholder="문구나 곡 설명을 입력하세요..."></textarea>
+    <button class="btn-primary" onclick="uploadPost()">업로드하기</button>
+  </div>
+</div>
+<div id="tab-chat" class="tab-content">
+  <div id="chatListView" class="chat-layout">
+    <div class="section-title">
+      <span>오픈 채팅방</span>
+      <button onclick="createRoom()" style="padding:4px 8px;border-radius:6px;border:1px solid #ccc;background:#fff;">+ 방 만들기</button>
+    </div>
+    <div id="roomList" style="display:flex;flex-direction:column;gap:6px;"></div>
+    <div class="section-title" style="margin-top:12px;">
+      <span>접속 중인 친구 (1:1 / 보이스톡 / 페이스톡)</span>
+    </div>
+    <div id="onlineList" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </div>
+  <div id="chatRoomView">
+    <div class="chat-header">
+      <button onclick="leaveRoomView()" style="background:none;border:none;font-size:16px;font-weight:700;">← 뒤로</button>
+      <span id="currentRoomTitle">채팅방</span>
+      <span id="roomCallBtns" class="call-btns"></span>
+    </div>
+    <div id="chatMessages"></div>
+    <div class="chat-input-bar">
+      <input type="text" id="chatInput" placeholder="메시지 입력..." onkeypress="if(event.key==='Enter')sendMessage()">
+      <button onclick="sendMessage()">전송</button>
+    </div>
+  </div>
+</div>
+<div id="callModal">
+  <h2 id="callStatus">연결 중...</h2>
+  <div id="callVideos">
+    <video id="remoteVideo" autoplay playsinline></video>
+    <video id="localVideo" autoplay playsinline muted></video>
+  </div>
+  <div id="incomingBtns" class="call-controls" style="display:none;">
+    <button style="background:#2ecc71;" onclick="acceptCall()">📞</button>
+    <button style="background:#e74c3c;" onclick="rejectCall()">✖</button>
+  </div>
+  <div id="activeCallBtns" class="call-controls" style="display:none;">
+    <button style="background:#e74c3c;" onclick="hangupCall()">📴</button>
+  </div>
+</div>
+
+<div id="tab-archive" class="tab-content">
+  <div class="section-title">
+    <span>📁 내 보관함</span>
+    <span style="display:flex;gap:6px;">
+      <button onclick="setArchiveMode('mine')" id="archMineBtn" style="padding:4px 8px;border-radius:6px;border:1px solid #0095f6;background:#0095f6;color:#fff;font-size:12px;">내 게시물</button>
+      <button onclick="setArchiveMode('liked')" id="archLikedBtn" style="padding:4px 8px;border-radius:6px;border:1px solid #ccc;background:#fff;color:#222;font-size:12px;">좋아요</button>
+    </span>
+  </div>
+  <div id="archiveList"></div>
+</div>
+<nav>
+  <button class="active" onclick="switchTab('feed', this)">🏠</button>
+  <button onclick="switchTab('upload', this)">➕</button>
+  <button onclick="switchTab('chat', this)">💬</button>
+  <button onclick="switchTab('archive', this); refreshArchive();">📁</button>
+</nav>
+<script>
+const socket = io();
+let nickname = localStorage.getItem('tg_nick') || '익명';
+document.getElementById('nickBtn').textContent = '@' + nickname;
+let currentRoom = null, currentPeer = null, pc = null, localStream = null, pendingOffer = null, pendingCaller = null, pendingCallType = 'voice';
+const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+socket.on('connect', () => socket.emit('register_user', nickname));
+
+function changeNickname() {
+  const n = prompt('새 닉네임:', nickname);
+  if (!n) return;
+  nickname = n.trim();
+  localStorage.setItem('tg_nick', nickname);
+  document.getElementById('nickBtn').textContent = '@' + nickname;
+  socket.emit('register_user', nickname);
+}
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+async function loadPosts() {
+  const res = await fetch('/posts');
+  const _data = await res.json(); allPostsCache = _data; renderFeed(_data);
+}
+
+function renderFeed(posts) {
+  const list = document.getElementById('feedList');
+  list.innerHTML = posts.map(p => {
+    let media = `<img src="${p.mediaUrl}">`;
+    if (p.mediaType === 'video') media = `<video src="${p.mediaUrl}" controls playsinline></video>`;
+    else if (p.mediaType === 'audio') media = `<div class="audio-box"><div>🎵 ${p.fileName || '음악 파일'}</div><audio src="${p.mediaUrl}" controls></audio></div>`;
+    const liked = (p.likes || []).includes(nickname);
+    const delBtn = p.author === nickname ? `<button onclick="deletePost('${p.id}')" style="background:none;border:none;color:#ed4956;font-size:12px;">삭제</button>` : '';
+    const cmts = (p.comments || []).map(c => `<div><b>${c.author}</b> ${c.text}</div>`).join('');
+    return `<div class="card" id="post-${p.id}"><div class="card-header"><span>@${p.author} <small style="color:#888;font-weight:400">${p.createdAt||''}</small></span>${delBtn}</div><div class="card-media">${media}</div><div class="card-body"><div class="actions"><button onclick="toggleLike('${p.id}')">${liked?'❤️':'🤍'}</button><span>${(p.likes||[]).length}</span></div><div><b>@${p.author}</b> ${p.caption||''}</div><div class="comments">${cmts}</div></div><form class="comment-form" onsubmit="addComment(event,'${p.id}')"><input type="text" placeholder="댓글 달기..." required><button>게시</button></form></div>`;
+  }).join('');
+}
+
+async function uploadPost() {
+  const file = document.getElementById('mediaFile').files[0];
+  if (!file) return alert('파일을 선택하세요.');
+  const fd = new FormData();
+  fd.append('media', file);
+  fd.append('author', nickname);
+  fd.append('caption', document.getElementById('captionInput').value);
+  await fetch('/upload', { method: 'POST', body: fd });
+  document.getElementById('mediaFile').value = '';
+  document.getElementById('captionInput').value = '';
+  switchTab('feed', document.querySelectorAll('nav button')[0]);
+}
+
+async function toggleLike(id) {
+  await fetch(`/posts/${id}/like`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ author: nickname }) });
+}
+async function addComment(e, id) {
+  e.preventDefault();
+  const input = e.target.querySelector('input');
+  await fetch(`/posts/${id}/comment`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ author: nickname, text: input.value }) });
+  input.value = '';
+}
+async function deletePost(id) {
+  if (!confirm('삭제할까요?')) return;
+  await fetch(`/posts/${id}`, { method: 'DELETE' });
+}
+
+socket.on('new_post', loadPosts);
+socket.on('update_post', function(post) {
+  if (window.__likingIds && post && post.id && window.__likingIds.has(String(post.id))) return;
+  clearTimeout(window.__updatePostTimer);
+  window.__updatePostTimer = setTimeout(function() {
+    if (typeof loadPosts === "function") loadPosts();
+  }, 350);
+});
+socket.on('delete_post', loadPosts);
+loadPosts();
+function createRoom() {
+  const name = prompt('새 오픈채팅방 이름:');
+  if (name && name.trim()) socket.emit('create_room', name.trim());
+}
+
+socket.on('room_list', rooms => {
+  document.getElementById('roomList').innerHTML = rooms.map(r =>
+    `<div class="list-item" onclick="openRoom('${r}', '${r}')"><span>💬 ${r}</span><small style="color:#888">입장 →</small></div>`
+  ).join('');
+});
+
+socket.on('online_users', users => {
+  const others = users.filter(u => u !== nickname);
+  document.getElementById('onlineList').innerHTML = others.length ? others.map(u => {
+    const dmId = 'dm_' + [nickname, u].sort().join('_');
+    return `<div class="list-item"><span onclick="openRoom('${dmId}', '${u}', '${u}')">👤 ${u}</span><span class="call-btns"><button onclick="startCall('${u}','voice')">보이스톡</button><button onclick="startCall('${u}','video')">페이스톡</button></span></div>`;
+  }).join('') : '<div style="font-size:13px;color:#888;padding:6px;">현재 다른 접속자가 없습니다.</div>';
+});
+
+function openRoom(roomId, title, peer = null) {
+  currentRoom = roomId;
+  currentPeer = peer;
+  document.getElementById('chatListView').style.display = 'none';
+  document.getElementById('chatRoomView').style.display = 'flex';
+  document.getElementById('currentRoomTitle').textContent = title;
+  document.getElementById('roomCallBtns').innerHTML = peer
+    ? `<button onclick="startCall('${peer}','voice')">📞</button><button onclick="startCall('${peer}','video')">🎥</button>` : '';
+  document.getElementById('chatMessages').innerHTML = '';
+  socket.emit('join_room', roomId);
+}
+
+function leaveRoomView() {
+  currentRoom = null;
+  currentPeer = null;
+  document.getElementById('chatRoomView').style.display = 'none';
+  document.getElementById('chatListView').style.display = 'flex';
+}
+
+function renderMsg(m) {
+  const box = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = 'msg ' + (m.author === nickname ? 'me' : 'other');
+  div.innerHTML = `<div>${m.author !== nickname ? `<b>${m.author}</b><br>` : ''}${m.text}</div><div class="msg-meta">${m.time||''}</div>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+socket.on('dm_history', msgs => { document.getElementById('chatMessages').innerHTML = ''; msgs.forEach(renderMsg); });
+socket.on('room_history', msgs => { document.getElementById('chatMessages').innerHTML = ''; msgs.forEach(renderMsg); });
+socket.on('receive_message', renderMsg);
+
+function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if (!text || !currentRoom) return;
+  socket.emit('chat_message', { room: currentRoom, author: nickname, text });
+  input.value = '';
+}
+async function startCall(target, callType) {
+  currentPeer = target;
+  pendingCallType = callType;
+  document.getElementById('callModal').style.display = 'flex';
+  document.getElementById('callStatus').textContent = `${target}님에게 ${callType==='video'?'페이스톡':'보이스톡'} 거는 중...`;
+  document.getElementById('incomingBtns').style.display = 'none';
+  document.getElementById('activeCallBtns').style.display = 'flex';
+  try {
+    localStream = await tgAcquireMedia(callType === 'video'); window.localStream = localStream;
+    document.getElementById('localVideo').srcObject = localStream;
+    pc = new RTCPeerConnection(rtcConfig);
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    pc.ontrack = e => { document.getElementById('remoteVideo').srcObject = e.streams[0]; };
+    pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: target, from: nickname, candidate: e.candidate }); };
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    socket.emit('call_offer', { to: target, from: nickname, offer, callType });
+  } catch (err) {
+    alert('마이크/카메라 권한 오류: ' + err.message);
+    endCallUI();
+  }
+}
+
+socket.on('call_offer', ({ from, offer, callType }) => {
+  pendingCaller = from; pendingOffer = offer; pendingCallType = callType;
+  document.getElementById('callModal').style.display = 'flex';
+  document.getElementById('callStatus').textContent = `${from}님의 ${callType==='video'?'페이스톡':'보이스톡'} 수신 중`;
+  document.getElementById('incomingBtns').style.display = 'flex';
+  document.getElementById('activeCallBtns').style.display = 'none';
+});
+
+async function acceptCall() {
+  currentPeer = pendingCaller;
+  document.getElementById('incomingBtns').style.display = 'none';
+  document.getElementById('activeCallBtns').style.display = 'flex';
+  document.getElementById('callStatus').textContent = `${currentPeer}님과 통화 중`;
+  try {
+    localStream = await tgAcquireMedia(pendingCallType === 'video'); window.localStream = localStream;
+    document.getElementById('localVideo').srcObject = localStream;
+    pc = new RTCPeerConnection(rtcConfig);
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    pc.ontrack = e => { document.getElementById('remoteVideo').srcObject = e.streams[0]; };
+    pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: currentPeer, from: nickname, candidate: e.candidate }); };
+    await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer));
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    socket.emit('call_answer', { to: currentPeer, from: nickname, answer });
+  } catch (err) {
+    alert('통화 수락 오류: ' + err.message);
+    endCallUI();
+  }
+}
+
+socket.on('call_answer', async ({ from, answer }) => {
+  document.getElementById('callStatus').textContent = `${from}님과 통화 중`;
+  if (pc) await pc.setRemoteDescription(new RTCSessionDescription(answer));
+});
+
+socket.on('ice_candidate', async ({ candidate }) => {
+  if (pc && candidate) { try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) {} }
+});
+
+function rejectCall() {
+  if (pendingCaller) socket.emit('call_reject', { to: pendingCaller, from: nickname });
+  endCallUI();
+}
+function hangupCall() {
+  if (currentPeer) socket.emit('call_hangup', { to: currentPeer, from: nickname });
+  endCallUI();
+}
+socket.on('call_reject', () => { alert('상대방이 통화를 거절했습니다.'); endCallUI(); });
+socket.on('call_hangup', () => { endCallUI(); });
+
+function endCallUI() {
+  if (pc) { pc.close(); pc = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  document.getElementById('localVideo').srcObject = null;
+  document.getElementById('remoteVideo').srcObject = null;
+  document.getElementById('callModal').style.display = 'none';
+  currentPeer = null; pendingOffer = null; pendingCaller = null;
+}
+</script>
+
+<script>
+window.archiveMode = 'mine';
+window.setArchiveMode = function(mode) {
+  window.archiveMode = mode;
   var mBtn = document.getElementById('archMineBtn');
   var lBtn = document.getElementById('archLikedBtn');
   if (mBtn && lBtn) {
@@ -43,10 +449,8 @@ function setArchiveMode(mode) {
     lBtn.style.background = mode === 'liked' ? '#0095f6' : '#fff';
     lBtn.style.color = mode === 'liked' ? '#fff' : '#222';
   }
-  refreshArchive();
-}
-
-
+  window.refreshArchive();
+};
 window.refreshArchive = async function() {
   var el = document.getElementById('archiveList');
   if (!el) return;
