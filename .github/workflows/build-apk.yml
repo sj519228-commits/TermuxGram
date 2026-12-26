@@ -44,7 +44,11 @@ jobs:
           {
             "appId": "com.termuxgram.app",
             "appName": "TermuxGram",
-            "webDir": "public"
+            "webDir": "public",
+  "server": {
+    "url": "https://sj519228-commits.github.io/TermuxGram/",
+    "cleartext": true
+  }
           }
           CAP
           npx cap add android
