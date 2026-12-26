@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <link rel="manifest" href="/manifest.json">
+  <title>TermuxGram</title>
+  <style>
+    :root { --primary: #0095f6; --bg: #fafafa; --card: #ffffff; --border: #dbdbdb; --text: #262626; }
+    * { box-sizing: border-box; font-family: -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 65px; }
+    header { position: sticky; top: 0; background: rgba(255,255,255,0.95); border-bottom: 1px solid var(--border); padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; z-index: 20; }
+    .logo { font-size: 20px; font-weight: 800; background: linear-gradient(45deg, #f09433, #dc2743, #bc1888); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .story-bar { display: flex; gap: 14px; overflow-x: auto; padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--border); }
+    .story-item { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; min-width: 58px; }
+    .avatar { width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(45deg, #f09433, #dc2743, #bc1888); padding: 2px; }
+    .avatar-inner { width: 100%; height: 100%; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; }
+    .story-name { font-size: 11px; max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tab-content { display: none; max-width: 500px; margin: 0 auto; }
+    .tab-content.active { display: block; }
+    .post { background: var(--card); border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+    .post-header { padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; }
+    .post-user { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+    .mini-avatar { width: 32px; height: 32px; border-radius: 50%; background: #efefef; display: flex; align-items: center; justify-content: center; font-weight: bold; }
+    .post-media { width: 100%; max-height: 520px; object-fit: cover; background: #000; display: block; }
+    .post-actions { padding: 10px 14px 4px; display: flex; justify-content: space-between; }
+    .action-left { display: flex; gap: 14px; }
+    .icon-btn { background: none; border: none; padding: 0; font-size: 22px; cursor: pointer; }
+    .post-body { padding: 4px 14px 14px; font-size: 14px; }
+    .likes-count { font-weight: 600; margin-bottom: 4px; font-size: 13px; }
+    .comments { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+    .comment-form { display: flex; margin-top: 10px; border-top: 1px solid #efefef; padding-top: 8px; }
+    .comment-form input { flex: 1; border: none; outline: none; font-size: 13px; }
+    .btn-primary { width: 100%; padding: 12px; background: var(--primary); color: #fff; border: none; border-radius: 8px; font-weight: 600; }
+    .btn-small { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: #fff; font-size: 12px; font-weight: 600; }
+    .btn-small.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .card-box { background: #fff; padding: 16px; margin: 12px; border-radius: 12px; border: 1px solid var(--border); }
+    .grid-gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+    .grid-item { aspect-ratio: 1/1; background: #000; overflow: hidden; }
+    .grid-item img, .grid-item video { width: 100%; height: 100%; object-fit: cover; }
+    .chat-box { height: 320px; overflow-y: auto; background: #f8f9fa; padding: 12px; border-radius: 10px; border: 1px solid #eee; display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+    .msg { max-width: 75%; padding: 8px 12px; border-radius: 16px; font-size: 14px; }
+    .msg.mine { align-self: flex-end; background: var(--primary); color: #fff; }
+    .msg.other { align-self: flex-start; background: #e9ecef; color: #000; }
+    .msg-meta { font-size: 10px; opacity: 0.7; margin-top: 2px; }
+    nav { position: fixed; bottom: 0; width: 100%; background: #fff; border-top: 1px solid var(--border); display: flex; justify-content: space-around; padding: 10px 0; z-index: 20; }
+    nav button { background: none; border: none; font-size: 22px; opacity: 0.5; }
+    nav button.active { opacity: 1; }
+  </style>
+</head>
+<body>
+<header><span class="logo">TermuxGram</span><span id="my-name" style="font-size:13px; font-weight:600; color:#555;"></span></header>
+<div class="story-bar" id="online-list"></div>
+<div id="tab-feed" class="tab-content active"></div>
+<div id="tab-upload" class="tab-content">
+  <div class="card-box">
+    <h3 style="margin-top:0;">새 게시물 만들기</h3>
+    <input type="file" id="media-file" accept="image/*,video/*" style="margin-bottom:12px; width:100%;">
+    <textarea id="media-caption" rows="3" placeholder="문구를 입력하세요..." style="width:100%; padding:10px; border:1px solid var(--border); border-radius:8px; margin-bottom:12px;"></textarea>
+    <button class="btn-primary" onclick="uploadMedia()">공유하기</button>
+  </div>
+</div>
+<div id="tab-chat" class="tab-content">
+  <div class="card-box">
+    <h4 style="margin:0 0 10px;">👥 친구 목록 (클릭 시 1:1 대화)</h4>
+    <div id="friend-list" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;"></div>
+    <div style="display:flex; gap:6px; margin-bottom:14px;">
+      <input type="text" id="add-friend-name" placeholder="추가할 친구 닉네임" style="flex:1; padding:8px; border:1px solid var(--border); border-radius:6px;">
+      <button class="btn-small active" onclick="addFriendManual()">친구 추가</button>
+    </div>
+    <h4 style="margin:0 0 10px;">💬 그룹 채팅방</h4>
+    <div style="display:flex; gap:6px; margin-bottom:10px;">
+      <input type="text" id="new-room-name" placeholder="새 채팅방 이름" style="flex:1; padding:8px; border:1px solid var(--border); border-radius:6px;">
+      <button class="btn-small" onclick="createRoom()">방 만들기</button>
+    </div>
+    <div id="room-list" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;"></div>
+    <div style="background:#f1f3f5; padding:8px 12px; border-radius:8px; font-weight:600; font-size:13px;" id="current-room-title">대화 상대를 선택하세요</div>
+    <div class="chat-box" id="chat-messages"></div>
+    <div style="display:flex; gap:6px;">
+      <input type="text" id="chat-input" placeholder="메시지 보내기..." style="flex:1; padding:10px; border:1px solid var(--border); border-radius:20px;">
+      <button class="btn-small active" style="border-radius:20px; padding:0 16px;" onclick="sendChat()">전송</button>
+    </div>
+  </div>
+</div>
+<div id="tab-saved" class="tab-content">
+  <div style="padding:14px 16px; font-weight:700; font-size:15px;">🔖 내 보관함</div>
+  <div class="grid-gallery" id="saved-gallery"></div>
+</div>
+<nav>
+  <button id="nav-feed" class="active" onclick="switchTab('feed')">🏠</button>
+  <button id="nav-upload" onclick="switchTab('upload')">➕</button>
+  <button id="nav-chat" onclick="switchTab('chat')">💬</button>
+  <button id="nav-saved" onclick="switchTab('saved')">🔖</button>
+</nav>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  const socket = io();
+  let nickname = localStorage.getItem('tg_nick') || prompt("닉네임을 입력하세요:") || "유저" + Math.floor(Math.random()*100);
+  localStorage.setItem('tg_nick', nickname);
+  document.getElementById('my-name').innerText = `@${nickname}`;
+  socket.emit('login', nickname);
+
+  let allPosts = [];
+  let friends = JSON.parse(localStorage.getItem('tg_friends') || '[]');
+  let savedIds = JSON.parse(localStorage.getItem('tg_saved') || '[]');
+  let currentRoom = '';
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
+    document.getElementById(`tab-${tab}`).classList.add('active');
+    document.getElementById(`nav-${tab}`).classList.add('active');
+    if (tab === 'saved') renderSavedGallery();
+    if (tab === 'chat') renderFriends();
+  }
+
+  socket.on('online_users', (users) => {
+    document.getElementById('online-list').innerHTML = users.map(u => `
+      <div class="story-item" onclick="handleUserClick('${u}')">
+        <div class="avatar"><div class="avatar-inner">${u[0].toUpperCase()}</div></div>
+        <span class="story-name">${u === nickname ? '나' : u}</span>
+      </div>
+    `).join('');
+  });
+
+  function handleUserClick(targetUser) {
+    if (targetUser === nickname) return;
+    if (!friends.includes(targetUser)) {
+      if (confirm(`'${targetUser}'님을 친구 추가하고 1:1 대화를 할까요?`)) {
+        friends.push(targetUser);
+        localStorage.setItem('tg_friends', JSON.stringify(friends));
+      } else return;
+    }
+    switchTab('chat');
+    startDM(targetUser);
+  }
+
+  function addFriendManual() {
+    const input = document.getElementById('add-friend-name');
+    const name = input.value.trim();
+    if (name && name !== nickname && !friends.includes(name)) {
+      friends.push(name);
+      localStorage.setItem('tg_friends', JSON.stringify(friends));
+      renderFriends();
+    }
+    input.value = '';
+  }
+
+  function renderFriends() {
+    const box = document.getElementById('friend-list');
+    box.innerHTML = friends.length ? friends.map(f => `<button class="btn-small" onclick="startDM('${f}')">💌 ${f}</button>`).join('') : '<span style="font-size:12px; color:#888;">접속자를 누르거나 닉네임을 입력해 친구를 추가하세요.</span>';
+  }
+
+  function startDM(targetUser) {
+    currentRoom = `dm_${[nickname, targetUser].sort().join('_')}`;
+    document.getElementById('current-room-title').innerText = `💌 ${targetUser}님과의 1:1 대화`;
+    document.getElementById('chat-messages').innerHTML = '';
+    socket.emit('join_room', currentRoom);
+  }
+
+  fetch('/posts').then(r => r.json()).then(posts => { allPosts = posts; renderAllPosts(); });
+  socket.on('new_post', (post) => { allPosts.unshift(post); renderAllPosts(); });
+  socket.on('delete_post', (id) => { allPosts = allPosts.filter(p => p.id !== id); renderAllPosts(); });
+  function renderAllPosts() {
+    const feed = document.getElementById('tab-feed');
+    feed.innerHTML = '';
+    allPosts.forEach(post => {
+      const isLiked = post.likes.includes(nickname);
+      const isSaved = savedIds.includes(post.id);
+      const mediaTag = post.mediaType === 'video' ? `<video class="post-media" src="${post.mediaUrl}" controls playsinline></video>` : `<img class="post-media" src="${post.mediaUrl}">`;
+      const div = document.createElement('div');
+      div.className = 'post';
+      div.innerHTML = `
+        <div class="post-header">
+          <div class="post-user" onclick="handleUserClick('${post.author}')"><div class="mini-avatar">${post.author[0].toUpperCase()}</div><span>${post.author}</span></div>
+          ${post.author === nickname ? `<button onclick="deletePost('${post.id}')" style="background:none; border:none; color:#ed4956; font-size:12px; font-weight:600;">내리기</button>` : ''}
+        </div>
+        ${mediaTag}
+        <div class="post-actions">
+          <div class="action-left">
+            <button class="icon-btn" onclick="toggleLike('${post.id}')">${isLiked ? '❤️' : '🤍'}</button>
+            <button class="icon-btn" onclick="document.getElementById('input-${post.id}').focus()">💬</button>
+            <button class="icon-btn" onclick="sharePost('${post.author}')">📤</button>
+          </div>
+          <button class="icon-btn" onclick="toggleSave('${post.id}')">${isSaved ? '🔖' : '📑'}</button>
+        </div>
+        <div class="post-body">
+          <div class="likes-count">좋아요 ${post.likes.length}개</div>
+          <div><strong>${post.author}</strong> ${post.caption}</div>
+          <div class="comments">${post.comments.map(c => `<div><strong>${c.author}</strong> ${c.text}</div>`).join('')}</div>
+          <div class="comment-form">
+            <input type="text" id="input-${post.id}" placeholder="댓글 달기...">
+            <button onclick="sendComment('${post.id}')" style="border:none; background:none; color:#0095f6; font-weight:600;">게시</button>
+          </div>
+        </div>`;
+      feed.appendChild(div);
+    });
+  }
+
+  async function uploadMedia() {
+    const file = document.getElementById('media-file').files[0];
+    if (!file) return alert('사진이나 영상을 선택하세요.');
+    const fd = new FormData();
+    fd.append('media', file);
+    fd.append('author', nickname);
+    fd.append('caption', document.getElementById('media-caption').value);
+    await fetch('/upload', { method: 'POST', body: fd });
+    document.getElementById('media-file').value = '';
+    document.getElementById('media-caption').value = '';
+    switchTab('feed');
+  }
+
+  async function deletePost(id) {
+    if (confirm('게시물을 내리시겠습니까?')) await fetch(`/posts/${id}`, { method: 'DELETE', headers: {'Content-Type':'application/json'}, body: JSON.stringify({author: nickname}) });
+  }
+  function toggleLike(postId) { socket.emit('toggle_like', { postId, user: nickname }); }
+  socket.on('update_likes', ({ postId, likes }) => { const p = allPosts.find(i => i.id === postId); if (p) p.likes = likes; renderAllPosts(); });
+  function toggleSave(id) {
+    const i = savedIds.indexOf(id);
+    i === -1 ? savedIds.push(id) : savedIds.splice(i, 1);
+    localStorage.setItem('tg_saved', JSON.stringify(savedIds));
+    renderAllPosts();
+  }
+  function renderSavedGallery() {
+    const sp = allPosts.filter(p => savedIds.includes(p.id));
+    document.getElementById('saved-gallery').innerHTML = sp.length ? sp.map(p => `<div class="grid-item" onclick="switchTab('feed')">${p.mediaType === 'video' ? `<video src="${p.mediaUrl}"></video>` : `<img src="${p.mediaUrl}">`}</div>`).join('') : '<p style="padding:20px; color:#888; grid-column:1/4; text-align:center;">보관함이 비어있습니다.</p>';
+  }
+  function sharePost(author) {
+    const text = `[TermuxGram] ${author}님의 게시물`;
+    navigator.share ? navigator.share({ title: 'TermuxGram', text, url: location.origin }) : (navigator.clipboard.writeText(location.href), alert('링크가 복사되었습니다!'));
+  }
+  function sendComment(postId) {
+    const inp = document.getElementById(`input-${postId}`);
+    if (inp.value.trim()) { socket.emit('add_comment', { postId, author: nickname, text: inp.value }); inp.value = ''; }
+  }
+  socket.on('update_comment', ({ postId, comment }) => { const p = allPosts.find(i => i.id === postId); if (p) p.comments.push(comment); renderAllPosts(); });
+  socket.on('room_list', (rooms) => { document.getElementById('room-list').innerHTML = rooms.map(r => `<button class="btn-small" onclick="joinRoom('${r}')"># ${r}</button>`).join(''); });
+  function createRoom() { const n = document.getElementById('new-room-name').value.trim(); if (n) { socket.emit('create_room', n); document.getElementById('new-room-name').value = ''; } }
+  function joinRoom(r) { currentRoom = r; document.getElementById('current-room-title').innerText = `💬 오픈채팅: #${r}`; document.getElementById('chat-messages').innerHTML = ''; socket.emit('join_room', r); }
+  function sendChat() { const inp = document.getElementById('chat-input'); if (currentRoom && inp.value.trim()) { socket.emit('chat_message', { room: currentRoom, author: nickname, text: inp.value }); inp.value = ''; } }
+  socket.on('dm_history', (h) => h.forEach(appendMsg));
+  socket.on('receive_message', appendMsg);
+  function appendMsg({ author, text, time }) {
+    const box = document.getElementById('chat-messages');
+    box.innerHTML += `<div class="msg ${author === nickname ? 'mine' : 'other'}">${author !== nickname ? `<div style="font-size:11px; font-weight:bold;">${author}</div>` : ''}<div>${text}</div><div class="msg-meta">${time || ''}</div></div>`;
+    box.scrollTop = box.scrollHeight;
+  }
+</script>
+</body>
+</html>

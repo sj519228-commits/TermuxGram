@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>TermuxGram</title>
+<link rel="manifest" href="/manifest.json">
+<script src="/socket.io/socket.io.js">
+
+var allPostsCache = [];
+var archiveMode = 'mine';
+
+function setArchiveMode(mode) {
+  archiveMode = mode;
+  var mBtn = document.getElementById('archMineBtn');
+  var lBtn = document.getElementById('archLikedBtn');
+  if (mBtn && lBtn) {
+    mBtn.style.background = mode === 'mine' ? '#0095f6' : '#fff';
+    mBtn.style.color = mode === 'mine' ? '#fff' : '#222';
+    lBtn.style.background = mode === 'liked' ? '#0095f6' : '#fff';
+    lBtn.style.color = mode === 'liked' ? '#fff' : '#222';
+  }
+  refreshArchive();
+}
+
+async function refreshArchive() {
+  var el = document.getElementById('archiveList');
+  if (!el) return;
+  try {
+    var res = await fetch('/posts');
+    allPostsCache = await res.json();
+    renderArchive();
+  } catch (e) {
+    el.innerHTML = '<div style="text-align:center;color:red;padding:20px;">불러오기 오류</div>';
+  }
+}
+
+function renderArchive() {
+  var el = document.getElementById('archiveList');
+  if (!el) return;
+  var filtered = archiveMode === 'mine'
+    ? allPostsCache.filter(function(p) { return p.author === nickname; })
+    : allPostsCache.filter(function(p) { return (p.likes || []).indexOf(nickname) !== -1; });
+
+  if (!filtered.length) {
+    el.innerHTML = '<div style="text-align:center;color:#888;padding:30px 0;font-size:14px;">보관된 게시물이 없습니다.</div>';
+    return;
+  }
+
+  var out = '';
+  for (var i = 0; i < filtered.length; i++) {
+    var p = filtered[i];
+    var media = '<img src="' + p.mediaUrl + '">';
+    if (p.mediaType === 'video') {
+      media = '<video src="' + p.mediaUrl + '" controls playsinline></video>';
+    } else if (p.mediaType === 'audio') {
+      media = '<div class="audio-box"><div>🎵 ' + (p.fileName || '음악 파일') + '</div><audio src="' + p.mediaUrl + '" controls></audio></div>';
+    }
+    var delBtn = p.author === nickname
+      ? '<button onclick="deletePost(\'' + p.id + '\')" style="background:none;border:none;color:#ed4956;font-size:12px;">삭제</button>'
+      : '';
+    out += '<div class="card"><div class="card-header"><span>@' + p.author + ' <small style="color:#888;font-weight:400">' + (p.createdAt || '') + '</small></span>' + delBtn + '</div><div class="card-media">' + media + '</div><div class="card-body"><div><b>@' + p.author + '</b> ' + (p.caption || '') + '</div></div></div>';
+  }
+  el.innerHTML = out;
+}
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:sans-serif;background:#fafafa;color:#222;padding-bottom:65px}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #dbdbdb;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;z-index:10}
+header h1{font-size:20px;color:#dc2743}
+#nickBtn{background:#efefef;border:none;padding:6px 10px;border-radius:16px;font-weight:600;font-size:13px}
+.tab-content{display:none;padding:12px;max-width:600px;margin:0 auto}
+.tab-content.active{display:block}
+.card{background:#fff;border:1px solid #dbdbdb;border-radius:10px;margin-bottom:14px;overflow:hidden}
+.card-header{padding:10px 12px;display:flex;justify-content:space-between;font-weight:600}
+.card-media img,.card-media video{width:100%;max-height:450px;object-fit:cover;display:block;background:#000}
+.card-media audio{width:94%;margin:12px 3%}
+.audio-box{padding:14px;background:#f3f4f6;text-align:center}
+.card-body{padding:10px 12px}
+.actions{display:flex;gap:12px;margin-bottom:6px;font-size:18px}
+.actions button{background:none;border:none;font-size:20px}
+.comments{font-size:13px;color:#444;margin-top:6px}
+.comment-form{display:flex;border-top:1px solid #efefef;padding:8px}
+.comment-form input{flex:1;border:none;outline:none;font-size:13px}
+.comment-form button{background:none;border:none;color:#0095f6;font-weight:600}
+.upload-box{background:#fff;padding:16px;border-radius:10px;border:1px solid #dbdbdb;display:flex;flex-direction:column;gap:12px}
+.upload-box input,.upload-box textarea{padding:10px;border:1px solid #dbdbdb;border-radius:6px;font-size:14px}
+.btn-primary{background:#0095f6;color:#fff;border:none;padding:12px;border-radius:8px;font-weight:600;font-size:15px}
+.chat-layout{display:flex;flex-direction:column;gap:10px}
+.section-title{font-size:14px;font-weight:700;color:#555;margin:6px 0;display:flex;justify-content:space-between;align-items:center}
+.list-item{background:#fff;border:1px solid #dbdbdb;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center}
+.call-btns button{background:#fee500;border:none;border-radius:6px;padding:5px 8px;font-size:12px;font-weight:600;margin-left:4px}
+#chatRoomView{display:none;flex-direction:column;height:calc(100vh - 150px);background:#b2c7d9;border-radius:10px;overflow:hidden}
+.chat-header{background:#9eb4c8;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;font-weight:700}
+#chatMessages{flex:1;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:75%;padding:8px 12px;border-radius:12px;font-size:14px;word-break:break-word}
+.msg.me{align-self:flex-end;background:#fee500}
+.msg.other{align-self:flex-start;background:#fff}
+.msg-meta{font-size:10px;color:#555;margin-top:3px}
+.chat-input-bar{display:flex;background:#fff;padding:8px;gap:6px}
+.chat-input-bar input{flex:1;border:1px solid #dbdbdb;border-radius:20px;padding:8px 12px;outline:none}
+.chat-input-bar button{background:#fee500;border:none;border-radius:20px;padding:0 14px;font-weight:700}
+nav{position:fixed;bottom:0;left:0;right:0;height:56px;background:#fff;border-top:1px solid #dbdbdb;display:flex;justify-content:space-around;align-items:center;z-index:10}
+nav button{background:none;border:none;font-size:22px;opacity:.45}
+nav button.active{opacity:1}
+#callModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);color:#fff;z-index:999;flex-direction:column;justify-content:center;align-items:center;gap:14px;padding:20px}
+#callVideos{display:flex;gap:10px;width:100%;max-width:480px;justify-content:center;position:relative}
+#remoteVideo{width:100%;max-height:55vh;background:#222;border-radius:12px;object-fit:cover}
+#localVideo{width:100px;height:140px;background:#444;border-radius:8px;position:absolute;right:10px;bottom:10px;object-fit:cover;border:2px solid #fff}
+.call-controls{display:flex;gap:16px;margin-top:10px}
+.call-controls button{border:none;border-radius:50%;width:58px;height:58px;font-size:22px;color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <h1>TermuxGram</h1>
+  <button id="nickBtn" onclick="changeNickname()">@익명</button>
+</header>
+<div id="tab-feed" class="tab-content active">
+  
+<div id="sortBar" style="display:flex;gap:6px;padding:10px 12px 4px;background:#fafafa;position:sticky;top:0;z-index:5;">
+  <button class="sort-btn active" onclick="setFeedSort('latest', this)">최신순</button>
+  <button class="sort-btn" onclick="setFeedSort('popular', this)">인기순</button>
+  <button class="sort-btn" onclick="setFeedSort('views', this)">조회순</button>
+  <button class="sort-btn" onclick="setFeedSort('date', this)">날짜순</button>
+</div>
+<div id="feedList"></div>
+</div>
+<div id="tab-upload" class="tab-content">
+  <div class="upload-box">
+    <h3>새 게시물 (사진 / 동영상 / 음악)</h3>
+    <input type="file" id="mediaFile" accept="image/*,video/*,audio/*,.mp3,.wav,.m4a,.ogg,.flac">
+    <textarea id="captionInput" rows="3" placeholder="문구나 곡 설명을 입력하세요..."></textarea>
+    <button class="btn-primary" onclick="uploadPost()">업로드하기</button>
+  </div>
+</div>
+<div id="tab-chat" class="tab-content">
+  <div id="chatListView" class="chat-layout">
+    <div class="section-title">
+      <span>오픈 채팅방</span>
+      <button onclick="createRoom()" style="padding:4px 8px;border-radius:6px;border:1px solid #ccc;background:#fff;">+ 방 만들기</button>
+    </div>
+    <div id="roomList" style="display:flex;flex-direction:column;gap:6px;"></div>
+    <div class="section-title" style="margin-top:12px;">
+      <span>접속 중인 친구 (1:1 / 보이스톡 / 페이스톡)</span>
+    </div>
+    <div id="onlineList" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </div>
+  <div id="chatRoomView">
+    <div class="chat-header">
+      <button onclick="leaveRoomView()" style="background:none;border:none;font-size:16px;font-weight:700;">← 뒤로</button>
+      <span id="currentRoomTitle">채팅방</span>
+      <span id="roomCallBtns" class="call-btns"></span>
+    </div>
+    <div id="chatMessages"></div>
+    <div class="chat-input-bar">
+      <input type="text" id="chatInput" placeholder="메시지 입력..." onkeypress="if(event.key==='Enter')sendMessage()">
+      <button onclick="sendMessage()">전송</button>
+    </div>
+  </div>
+</div>
+<div id="callModal">
+  <h2 id="callStatus">연결 중...</h2>
+  <div id="callVideos">
+    <video id="remoteVideo" autoplay playsinline></video>
+    <video id="localVideo" autoplay playsinline muted></video>
+  </div>
+  <div id="incomingBtns" class="call-controls" style="display:none;">
+    <button style="background:#2ecc71;" onclick="acceptCall()">📞</button>
+    <button style="background:#e74c3c;" onclick="rejectCall()">✖</button>
+  </div>
+  <div id="activeCallBtns" class="call-controls" style="display:none;">
+    <button style="background:#e74c3c;" onclick="hangupCall()">📴</button>
+  </div>
+</div>
+
+<div id="tab-archive" class="tab-content">
+  <div class="section-title">
+    <span>📁 내 보관함</span>
+    <span style="display:flex;gap:6px;">
+      <button onclick="setArchiveMode('mine')" id="archMineBtn" style="padding:4px 8px;border-radius:6px;border:1px solid #0095f6;background:#0095f6;color:#fff;font-size:12px;">내 게시물</button>
+      <button onclick="setArchiveMode('liked')" id="archLikedBtn" style="padding:4px 8px;border-radius:6px;border:1px solid #ccc;background:#fff;color:#222;font-size:12px;">좋아요</button>
+    </span>
+  </div>
+  <div id="archiveList"></div>
+</div>
+<nav>
+  <button class="active" onclick="switchTab('feed', this)">🏠</button>
+  <button onclick="switchTab('upload', this)">➕</button>
+  <button onclick="switchTab('chat', this)">💬</button>
+  <button onclick="switchTab('archive', this); refreshArchive();">📁</button>
+</nav>
+<script>
+const socket = io();
+let nickname = localStorage.getItem('tg_nick') || ('유저' + Math.floor(Math.random()*900+100));
+document.getElementById('nickBtn').textContent = '@' + nickname;
+let currentRoom = null, currentPeer = null, pc = null, localStream = null, pendingOffer = null, pendingCaller = null, pendingCallType = 'voice';
+const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+socket.on('connect', () => socket.emit('register_user', nickname));
+
+function changeNickname() {
+  const n = prompt('새 닉네임:', nickname);
+  if (!n) return;
+  nickname = n.trim();
+  localStorage.setItem('tg_nick', nickname);
+  document.getElementById('nickBtn').textContent = '@' + nickname;
+  socket.emit('register_user', nickname);
+}
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+async function loadPosts() {
+  const res = await fetch('/posts');
+  const _data = await res.json(); allPostsCache = _data; renderFeed(_data);
+}
+
+function renderFeed(posts) {
+  const list = document.getElementById('feedList');
+  list.innerHTML = posts.map(p => {
+    let media = `<img src="${p.mediaUrl}">`;
+    if (p.mediaType === 'video') media = `<video src="${p.mediaUrl}" controls playsinline></video>`;
+    else if (p.mediaType === 'audio') media = `<div class="audio-box"><div>🎵 ${p.fileName || '음악 파일'}</div><audio src="${p.mediaUrl}" controls></audio></div>`;
+    const liked = (p.likes || []).includes(nickname);
+    const delBtn = p.author === nickname ? `<button onclick="deletePost('${p.id}')" style="background:none;border:none;color:#ed4956;font-size:12px;">삭제</button>` : '';
+    const cmts = (p.comments || []).map(c => `<div><b>${c.author}</b> ${c.text}</div>`).join('');
+    return `<div class="card" id="post-${p.id}"><div class="card-header"><span>@${p.author} <small style="color:#888;font-weight:400">${p.createdAt||''}</small></span>${delBtn}</div><div class="card-media">${media}</div><div class="card-body"><div class="actions"><button onclick="toggleLike('${p.id}')">${liked?'❤️':'🤍'}</button><span>${(p.likes||[]).length}</span></div><div><b>@${p.author}</b> ${p.caption||''}</div><div class="comments">${cmts}</div></div><form class="comment-form" onsubmit="addComment(event,'${p.id}')"><input type="text" placeholder="댓글 달기..." required><button>게시</button></form></div>`;
+  }).join('');
+}
+
+async function uploadPost() {
+  const file = document.getElementById('mediaFile').files[0];
+  if (!file) return alert('파일을 선택하세요.');
+  const fd = new FormData();
+  fd.append('media', file);
+  fd.append('author', nickname);
+  fd.append('caption', document.getElementById('captionInput').value);
+  await fetch('/upload', { method: 'POST', body: fd });
+  document.getElementById('mediaFile').value = '';
+  document.getElementById('captionInput').value = '';
+  switchTab('feed', document.querySelectorAll('nav button')[0]);
+}
+
+async function toggleLike(id) {
+  await fetch(`/posts/${id}/like`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ author: nickname }) });
+}
+async function addComment(e, id) {
+  e.preventDefault();
+  const input = e.target.querySelector('input');
+  await fetch(`/posts/${id}/comment`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ author: nickname, text: input.value }) });
+  input.value = '';
+}
+async function deletePost(id) {
+  if (!confirm('삭제할까요?')) return;
+  await fetch(`/posts/${id}`, { method: 'DELETE' });
+}
+
+socket.on('new_post', loadPosts);
+socket.on('update_post', loadPosts);
+socket.on('delete_post', loadPosts);
+loadPosts();
+function createRoom() {
+  const name = prompt('새 오픈채팅방 이름:');
+  if (name && name.trim()) socket.emit('create_room', name.trim());
+}
+
+socket.on('room_list', rooms => {
+  document.getElementById('roomList').innerHTML = rooms.map(r =>
+    `<div class="list-item" onclick="openRoom('${r}', '${r}')"><span>💬 ${r}</span><small style="color:#888">입장 →</small></div>`
+  ).join('');
+});
+
+socket.on('online_users', users => {
+  const others = users.filter(u => u !== nickname);
+  document.getElementById('onlineList').innerHTML = others.length ? others.map(u => {
+    const dmId = 'dm_' + [nickname, u].sort().join('_');
+    return `<div class="list-item"><span onclick="openRoom('${dmId}', '${u}', '${u}')">👤 ${u}</span><span class="call-btns"><button onclick="startCall('${u}','voice')">보이스톡</button><button onclick="startCall('${u}','video')">페이스톡</button></span></div>`;
+  }).join('') : '<div style="font-size:13px;color:#888;padding:6px;">현재 다른 접속자가 없습니다.</div>';
+});
+
+function openRoom(roomId, title, peer = null) {
+  currentRoom = roomId;
+  currentPeer = peer;
+  document.getElementById('chatListView').style.display = 'none';
+  document.getElementById('chatRoomView').style.display = 'flex';
+  document.getElementById('currentRoomTitle').textContent = title;
+  document.getElementById('roomCallBtns').innerHTML = peer
+    ? `<button onclick="startCall('${peer}','voice')">📞</button><button onclick="startCall('${peer}','video')">🎥</button>` : '';
+  document.getElementById('chatMessages').innerHTML = '';
+  socket.emit('join_room', roomId);
+}
+
+function leaveRoomView() {
+  currentRoom = null;
+  currentPeer = null;
+  document.getElementById('chatRoomView').style.display = 'none';
+  document.getElementById('chatListView').style.display = 'flex';
+}
+
+function renderMsg(m) {
+  const box = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = 'msg ' + (m.author === nickname ? 'me' : 'other');
+  div.innerHTML = `<div>${m.author !== nickname ? `<b>${m.author}</b><br>` : ''}${m.text}</div><div class="msg-meta">${m.time||''}</div>`;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+socket.on('dm_history', msgs => { document.getElementById('chatMessages').innerHTML = ''; msgs.forEach(renderMsg); });
+socket.on('room_history', msgs => { document.getElementById('chatMessages').innerHTML = ''; msgs.forEach(renderMsg); });
+socket.on('receive_message', renderMsg);
+
+function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if (!text || !currentRoom) return;
+  socket.emit('chat_message', { room: currentRoom, author: nickname, text });
+  input.value = '';
+}
+async function startCall(target, callType) {
+  currentPeer = target;
+  pendingCallType = callType;
+  document.getElementById('callModal').style.display = 'flex';
+  document.getElementById('callStatus').textContent = `${target}님에게 ${callType==='video'?'페이스톡':'보이스톡'} 거는 중...`;
+  document.getElementById('incomingBtns').style.display = 'none';
+  document.getElementById('activeCallBtns').style.display = 'flex';
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' });
+    document.getElementById('localVideo').srcObject = localStream;
+    pc = new RTCPeerConnection(rtcConfig);
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    pc.ontrack = e => { document.getElementById('remoteVideo').srcObject = e.streams[0]; };
+    pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: target, from: nickname, candidate: e.candidate }); };
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    socket.emit('call_offer', { to: target, from: nickname, offer, callType });
+  } catch (err) {
+    alert('마이크/카메라 권한 오류: ' + err.message);
+    endCallUI();
+  }
+}
+
+socket.on('call_offer', ({ from, offer, callType }) => {
+  pendingCaller = from; pendingOffer = offer; pendingCallType = callType;
+  document.getElementById('callModal').style.display = 'flex';
+  document.getElementById('callStatus').textContent = `${from}님의 ${callType==='video'?'페이스톡':'보이스톡'} 수신 중`;
+  document.getElementById('incomingBtns').style.display = 'flex';
+  document.getElementById('activeCallBtns').style.display = 'none';
+});
+
+async function acceptCall() {
+  currentPeer = pendingCaller;
+  document.getElementById('incomingBtns').style.display = 'none';
+  document.getElementById('activeCallBtns').style.display = 'flex';
+  document.getElementById('callStatus').textContent = `${currentPeer}님과 통화 중`;
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: pendingCallType === 'video' });
+    document.getElementById('localVideo').srcObject = localStream;
+    pc = new RTCPeerConnection(rtcConfig);
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    pc.ontrack = e => { document.getElementById('remoteVideo').srcObject = e.streams[0]; };
+    pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: currentPeer, from: nickname, candidate: e.candidate }); };
+    await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer));
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    socket.emit('call_answer', { to: currentPeer, from: nickname, answer });
+  } catch (err) {
+    alert('통화 수락 오류: ' + err.message);
+    endCallUI();
+  }
+}
+
+socket.on('call_answer', async ({ from, answer }) => {
+  document.getElementById('callStatus').textContent = `${from}님과 통화 중`;
+  if (pc) await pc.setRemoteDescription(new RTCSessionDescription(answer));
+});
+
+socket.on('ice_candidate', async ({ candidate }) => {
+  if (pc && candidate) { try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) {} }
+});
+
+function rejectCall() {
+  if (pendingCaller) socket.emit('call_reject', { to: pendingCaller, from: nickname });
+  endCallUI();
+}
+function hangupCall() {
+  if (currentPeer) socket.emit('call_hangup', { to: currentPeer, from: nickname });
+  endCallUI();
+}
+socket.on('call_reject', () => { alert('상대방이 통화를 거절했습니다.'); endCallUI(); });
+socket.on('call_hangup', () => { endCallUI(); });
+
+function endCallUI() {
+  if (pc) { pc.close(); pc = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  document.getElementById('localVideo').srcObject = null;
+  document.getElementById('remoteVideo').srcObject = null;
+  document.getElementById('callModal').style.display = 'none';
+  currentPeer = null; pendingOffer = null; pendingCaller = null;
+}
+</script>
+
+<script>
+window.archiveMode = 'mine';
+window.setArchiveMode = function(mode) {
+  window.archiveMode = mode;
+  var mBtn = document.getElementById('archMineBtn');
+  var lBtn = document.getElementById('archLikedBtn');
+  if (mBtn && lBtn) {
+    mBtn.style.background = mode === 'mine' ? '#0095f6' : '#fff';
+    mBtn.style.color = mode === 'mine' ? '#fff' : '#222';
+    lBtn.style.background = mode === 'liked' ? '#0095f6' : '#fff';
+    lBtn.style.color = mode === 'liked' ? '#fff' : '#222';
+  }
+  window.refreshArchive();
+};
+window.refreshArchive = async function() {
+  var el = document.getElementById('archiveList');
+  if (!el) return;
+  el.innerHTML = '<div style="text-align:center;color:#666;padding:20px;">불러오는 중...</div>';
+  try {
+    var nick = localStorage.getItem('tg_nick') || '';
+    var res = await fetch('/posts?t=' + Date.now());
+    var posts = await res.json();
+    var filtered = window.archiveMode === 'mine'
+      ? posts.filter(function(p){ return p.author === nick; })
+      : posts.filter(function(p){ return (p.likes || []).indexOf(nick) !== -1; });
+    if (!filtered.length) {
+      el.innerHTML = '<div style="text-align:center;color:#888;padding:30px 0;">(' + nick + ') 보관된 게시물이 없습니다.</div>';
+      return;
+    }
+    var out = '';
+    for (var i = 0; i < filtered.length; i++) {
+      var p = filtered[i];
+      var media = '<img src="' + p.mediaUrl + '">';
+      if (p.mediaType === 'video') media = '<video src="' + p.mediaUrl + '" controls playsinline></video>';
+      else if (p.mediaType === 'audio') media = '<div class="audio-box"><div>🎵 ' + (p.fileName || '음악') + '</div><audio src="' + p.mediaUrl + '" controls></audio></div>';
+      out += '<div class="card"><div class="card-header"><span>@' + p.author + '</span></div><div class="card-media">' + media + '</div><div class="card-body"><b>@' + p.author + '</b> ' + (p.caption || '') + '</div></div>';
+    }
+    el.innerHTML = out;
+  } catch (e) {
+    el.innerHTML = '<div style="text-align:center;color:red;padding:20px;">오류: ' + e.message + '</div>';
+  }
+};
+</script>
+
+<style>
+.sort-btn{flex:1;padding:6px 4px;border-radius:8px;border:1px solid #dbdbdb;background:#fff;font-size:12px;font-weight:600;color:#555;}
+.sort-btn.active{background:#0095f6;color:#fff;border-color:#0095f6;}
+#commentModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:999;justify-content:center;align-items:flex-end;}
+.cmt-sheet{background:#fff;width:100%;max-width:480px;max-height:75vh;border-radius:16px 16px 0 0;display:flex;flex-direction:column;overflow:hidden;}
+.cmt-head{padding:12px 14px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center;font-weight:700;}
+.cmt-sort{display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid #f0f0f0;}
+.cmt-list{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;}
+.cmt-item{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-size:14px;}
+.cmt-form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid #eee;}
+.cmt-form input{flex:1;border:1px solid #ddd;border-radius:20px;padding:8px 12px;font-size:14px;}
+.cmt-form button{border:none;background:#0095f6;color:#fff;border-radius:20px;padding:0 14px;font-weight:600;}
+</style>
+<div id="commentModal" onclick="if(event.target===this)closeCommentModal()">
+  <div class="cmt-sheet">
+    <div class="cmt-head"><span id="cmtModalTitle">댓글</span><button onclick="closeCommentModal()" style="background:none;border:none;font-size:18px;">✖</button></div>
+    <div class="cmt-sort"><button class="sort-btn active" id="cmtSortPop" onclick="setCmtSort('popular')">인기순</button><button class="sort-btn" id="cmtSortNew" onclick="setCmtSort('latest')">최신순</button></div>
+    <div class="cmt-list" id="cmtModalList"></div>
+    <form class="cmt-form" onsubmit="submitModalComment(event)"><input type="text" id="cmtModalInput" placeholder="댓글을 입력하세요..." required><button type="submit">게시</button></form>
+  </div>
+</div>
+
+<script>
+window.feedSort = 'latest';
+window.cmtSort = 'popular';
+window.activePostId = null;
+window.allPostsSorted = [];
+
+window.setFeedSort = function(mode, btn) {
+  window.feedSort = mode;
+  document.querySelectorAll('#sortBar .sort-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  window.renderFeedSorted(window.allPostsSorted);
+};
+
+window.sortPostsList = function(posts) {
+  var arr = (posts || []).slice();
+  if (window.feedSort === 'popular') arr.sort((a,b) => (b.likes||[]).length - (a.likes||[]).length);
+  else if (window.feedSort === 'views') arr.sort((a,b) => (b.views||0) - (a.views||0));
+  else if (window.feedSort === 'date') arr.sort((a,b) => String(a.id).localeCompare(String(b.id)));
+  else arr.sort((a,b) => String(b.id).localeCompare(String(a.id)));
+  return arr;
+};
+
+window.incView = function(id) {
+  fetch('/posts/' + id + '/view', { method: 'POST' })
+    .then(r => r.json()).then(d => {
+      var el = document.getElementById('views-' + id);
+      if (el) el.textContent = '조회 ' + d.views;
+      var p = window.allPostsSorted.find(x => x.id === id);
+      if (p) p.views = d.views;
+    }).catch(()=>{});
+};
+
+window.renderFeedSorted = function(posts) {
+  window.allPostsSorted = posts || [];
+  var sorted = window.sortPostsList(window.allPostsSorted);
+  var list = document.getElementById('feedList');
+  if (!list) return;
+  var nick = localStorage.getItem('tg_nick') || nickname;
+  list.innerHTML = sorted.map(function(p) {
+    var media = '<img src="' + p.mediaUrl + '" onclick="incView(\'' + p.id + '\')">';
+    if (p.mediaType === 'video') media = '<video src="' + p.mediaUrl + '" controls playsinline onplay="incView(\'' + p.id + '\')"></video>';
+    else if (p.mediaType === 'audio') media = '<div class="audio-box"><div>🎵 ' + (p.fileName || '음악') + '</div><audio src="' + p.mediaUrl + '" controls onplay="incView(\'' + p.id + '\')"></audio></div>';
+    var liked = (p.likes || []).indexOf(nick) !== -1;
+    var delBtn = p.author === nick ? '<button onclick="deletePost(\'' + p.id + '\')" style="background:none;border:none;color:#ed4956;font-size:12px;">삭제</button>' : '';
+    var cCount = (p.comments || []).length;
+    return '<div class="card" id="post-' + p.id + '"><div class="card-header"><span>@' + p.author + ' <small style="color:#888">' + (p.createdAt||'') + '</small></span>' + delBtn + '</div><div class="card-media">' + media + '</div><div class="card-body"><div class="actions" style="justify-content:space-between;"><div style="display:flex;align-items:center;gap:12px;"><button onclick="toggleLike(\'' + p.id + '\')">' + (liked?'❤️':'🤍') + '</button><span>' + (p.likes||[]).length + '</span><button onclick="openCommentModal(\'' + p.id + '\')" style="font-size:14px;color:#555;">💬 댓글 ' + cCount + '개</button></div><small id="views-' + p.id + '" style="color:#888;">조회 ' + (p.views||0) + '</small></div><div><b>@' + p.author + '</b> ' + (p.caption||'') + '</div></div></div>';
+  }).join('');
+};
+
+window.openCommentModal = function(postId) {
+  window.activePostId = postId;
+  window.incView(postId);
+  document.getElementById('commentModal').style.display = 'flex';
+  window.renderCommentModal();
+};
+window.closeCommentModal = function() {
+  document.getElementById('commentModal').style.display = 'none';
+  window.activePostId = null;
+};
+window.setCmtSort = function(mode) {
+  window.cmtSort = mode;
+  document.getElementById('cmtSortPop').classList.toggle('active', mode === 'popular');
+  document.getElementById('cmtSortNew').classList.toggle('active', mode === 'latest');
+  window.renderCommentModal();
+};
+window.renderCommentModal = function() {
+  var p = window.allPostsSorted.find(x => x.id === window.activePostId);
+  if (!p) return;
+  var nick = localStorage.getItem('tg_nick') || nickname;
+  var raw = (p.comments || []).map((c, idx) => Object.assign({}, c, { _idx: idx }));
+  if (window.cmtSort === 'popular') raw.sort((a,b) => (b.likes||[]).length - (a.likes||[]).length);
+  else raw.sort((a,b) => b._idx - a._idx);
+  document.getElementById('cmtModalTitle').textContent = '댓글 ' + raw.length + '개';
+  var list = document.getElementById('cmtModalList');
+  list.innerHTML = raw.length ? raw.map(c => '<div class="cmt-item"><div><b>@' + c.author + '</b> ' + c.text + '</div><button onclick="likeComment(\'' + p.id + '\',' + c._idx + ')" style="background:none;border:none;font-size:13px;white-space:nowrap;">' + ((c.likes||[]).indexOf(nick)!==-1?'❤️':'🤍') + ' ' + (c.likes||[]).length + '</button></div>').join('') : '<div style="text-align:center;color:#888;padding:20px 0;">첫 댓글을 남겨보세요!</div>';
+};
+window.likeComment = async function(postId, idx) {
+  var nick = localStorage.getItem('tg_nick') || nickname;
+  var res = await fetch('/posts/' + postId + '/comment/' + idx + '/like', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ author: nick }) });
+  var updated = await res.json();
+  var i = window.allPostsSorted.findIndex(x => x.id === postId);
+  if (i !== -1) window.allPostsSorted[i] = updated;
+  window.renderCommentModal();
+};
+window.submitModalComment = async function(e) {
+  e.preventDefault();
+  var input = document.getElementById('cmtModalInput');
+  if (!input.value.trim() || !window.activePostId) return;
+  await fetch('/posts/' + window.activePostId + '/comment', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ author: localStorage.getItem('tg_nick') || nickname, text: input.value.trim() }) });
+  input.value = '';
+  window.allPostsSorted = await (await fetch('/posts?t=' + Date.now())).json();
+  window.renderFeedSorted(window.allPostsSorted);
+  window.renderCommentModal();
+};
+window.loadPosts = async function() {
+  window.renderFeedSorted(await (await fetch('/posts?t=' + Date.now())).json());
+  if (window.activePostId) window.renderCommentModal();
+};
+window.renderFeed = window.renderFeedSorted;
+window.loadPosts();
+</script>
+<div id="cyworldModal" onclick="if(event.target===this)closeCyworld()" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:1100;justify-content:center;align-items:center;padding:12px;">
+  <div id="cyBox" style="width:100%;max-width:440px;max-height:88vh;overflow-y:auto;background:#ffeef4;border-radius:16px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.3);position:relative;">
+    <button onclick="closeCyworld()" style="position:absolute;top:12px;right:12px;background:rgba(255,255,255,.8);border:none;border-radius:50%;width:30px;height:30px;font-size:15px;">✖</button>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+      <div id="cyAvatar" style="font-size:40px;background:#fff;width:60px;height:60px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.1);">😎</div>
+      <div style="flex:1;">
+        <div id="cyTitle" style="font-weight:800;font-size:18px;">@닉네임님의 미니홈피</div>
+        <div id="cyBio" style="font-size:13px;color:#444;margin-top:2px;">상태 메시지</div>
+      </div>
+    </div>
+    <div id="cyBgmBox" style="background:rgba(255,255,255,.8);padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:12px;"></div>
+    <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
+      <button id="cyFriendBtn" onclick="toggleCyFriend()" style="flex:1;padding:7px;border:none;border-radius:8px;background:#0095f6;color:#fff;font-weight:600;font-size:12px;">🤝 일촌 추가</button>
+      <button onclick="toggleCySection('edit')" id="cyEditBtn" style="flex:1;padding:7px;border:1px solid #ccc;border-radius:8px;background:#fff;font-weight:600;font-size:12px;">🎨 꾸미기</button>
+      <button onclick="toggleCySection('notes')" style="flex:1;padding:7px;border:1px solid #ccc;border-radius:8px;background:#fff;font-weight:600;font-size:12px;">💌 쪽지함</button>
+    </div>
+    <div id="cyEditPanel" style="display:none;background:#fff;padding:10px;border-radius:10px;margin-bottom:12px;font-size:12px;">
+      <div style="margin-bottom:6px;">이모지: <input id="cyInAvatar" style="width:60px;" placeholder="😎"> 배경색: <input id="cyInTheme" type="color" value="#ffeef4"></div>
+      <input id="cyInBio" placeholder="한줄 상태 메시지" style="width:100%;padding:6px;margin-bottom:6px;border:1px solid #ddd;border-radius:6px;box-sizing:border-box;">
+      <button onclick="saveCyProfile()" style="width:100%;padding:6px;background:#222;color:#fff;border:none;border-radius:6px;margin-bottom:8px;">프로필 저장</button>
+      <div>🎵 BGM 업로드: <input type="file" id="cyBgmFile" accept="audio/*" onchange="uploadCyBgm()" style="font-size:11px;"></div>
+    </div>
+    <div id="cyNotePanel" style="display:none;background:#fff;padding:10px;border-radius:10px;margin-bottom:12px;font-size:12px;">
+      <div style="display:flex;gap:4px;margin-bottom:8px;">
+        <input id="cyNoteInput" placeholder="쪽지 보내기..." style="flex:1;padding:6px;border:1px solid #ddd;border-radius:6px;">
+        <button onclick="sendCyNote()" style="padding:6px 10px;background:#ff5c8a;color:#fff;border:none;border-radius:6px;">전송</button>
+      </div>
+      <div id="cyNoteList" style="max-height:140px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+    <div style="font-weight:700;font-size:13px;margin:8px 0 6px;">📸 올린 게시물</div>
+    <div id="cyPosts" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;"></div>
+  </div>
+</div>
+<script>
+window.cyTarget = '';
+window.openCyworld = async function(target) {
+  var me = localStorage.getItem('tg_nick') || (typeof nickname !== 'undefined' ? nickname : '개발자');
+  window.cyTarget = target || me;
+  document.getElementById('cyworldModal').style.display = 'flex';
+  document.getElementById('cyEditPanel').style.display = 'none';
+  document.getElementById('cyNotePanel').style.display = 'none';
+  document.getElementById('cyEditBtn').style.display = (window.cyTarget === me) ? 'block' : 'none';
+  document.getElementById('cyFriendBtn').style.display = (window.cyTarget === me) ? 'none' : 'block';
+  var p = await (await fetch('/api/profile/' + encodeURIComponent(window.cyTarget))).json();
+  document.getElementById('cyBox').style.background = p.theme || '#ffeef4';
+  document.getElementById('cyAvatar').textContent = p.avatar || '😎';
+  document.getElementById('cyTitle').textContent = '@' + window.cyTarget + ' 미니홈피';
+  document.getElementById('cyBio').textContent = p.bio || '';
+  document.getElementById('cyInAvatar').value = p.avatar || '😎';
+  document.getElementById('cyInTheme').value = p.theme || '#ffeef4';
+  document.getElementById('cyInBio').value = p.bio || '';
+  document.getElementById('cyBgmBox').innerHTML = p.bgmUrl
+    ? '<div>🎵 BGM: <b>' + (p.bgmName||'노래') + '</b></div><audio src="' + p.bgmUrl + '" controls style="width:100%;height:32px;margin-top:4px;"></audio>'
+    : '🎵 설정된 BGM이 없습니다.';
+  if (window.cyTarget !== me) {
+    var myP = await (await fetch('/api/profile/' + encodeURIComponent(me))).json();
+    var isF = (myP.friends || []).indexOf(window.cyTarget) !== -1;
+    document.getElementById('cyFriendBtn').textContent = isF ? '✅ 일촌 취소' : '🤝 일촌 추가';
+  }
+  var posts = await (await fetch('/posts?t=' + Date.now())).json();
+  var mine = posts.filter(function(x){ return x.author === window.cyTarget; });
+  document.getElementById('cyPosts').innerHTML = mine.length ? mine.map(function(x){
+    var m = x.mediaType === 'video' ? '<video src="'+x.mediaUrl+'" style="width:100%;height:110px;object-fit:cover;border-radius:8px;"></video>'
+      : (x.mediaType === 'audio' ? '<div style="height:110px;background:#fff;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:12px;padding:6px;text-align:center;">🎵 '+(x.fileName||'음악')+'</div>'
+      : '<img src="'+x.mediaUrl+'" style="width:100%;height:110px;object-fit:cover;border-radius:8px;">');
+    return '<div>' + m + '</div>';
+  }).join('') : '<div style="grid-column:1/3;text-align:center;color:#666;padding:16px;">올린 게시물이 없습니다.</div>';
+  window.loadCyNotes();
+};
+window.closeCyworld = function(){ document.getElementById('cyworldModal').style.display = 'none'; };
+window.toggleCySection = function(id){
+  var el = document.getElementById(id === 'edit' ? 'cyEditPanel' : 'cyNotePanel');
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+};
+window.saveCyProfile = async function(){
+  await fetch('/api/profile/' + encodeURIComponent(window.cyTarget), {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ avatar: document.getElementById('cyInAvatar').value || '😎', theme: document.getElementById('cyInTheme').value, bio: document.getElementById('cyInBio').value })
+  });
+  window.openCyworld(window.cyTarget);
+};
+window.uploadCyBgm = async function(){
+  var f = document.getElementById('cyBgmFile').files[0];
+  if (!f) return;
+  var fd = new FormData(); fd.append('bgm', f);
+  await fetch('/api/profile/' + encodeURIComponent(window.cyTarget) + '/bgm', { method:'POST', body: fd });
+  window.openCyworld(window.cyTarget);
+};
+window.toggleCyFriend = async function(){
+  var me = localStorage.getItem('tg_nick') || '개발자';
+  var r = await (await fetch('/api/friend/toggle', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ me: me, target: window.cyTarget }) })).json();
+  document.getElementById('cyFriendBtn').textContent = r.isFriend ? '✅ 일촌 취소' : '🤝 일촌 추가';
+};
+window.loadCyNotes = async function(){
+  var notes = await (await fetch('/api/notes/' + encodeURIComponent(window.cyTarget))).json();
+  document.getElementById('cyNoteList').innerHTML = notes.length ? notes.map(function(n){
+    return '<div style="background:#f7f7f7;padding:6px;border-radius:6px;"><b>@'+n.from+' → @'+n.to+'</b> <small style="color:#888">'+n.time+'</small><div>'+n.text+'</div></div>';
+  }).join('') : '<div style="color:#888;text-align:center;">쪽지가 없습니다.</div>';
+};
+window.sendCyNote = async function(){
+  var inp = document.getElementById('cyNoteInput');
+  var text = inp.value.trim(); if (!text) return;
+  var me = localStorage.getItem('tg_nick') || '개발자';
+  await fetch('/api/notes', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ from: me, to: window.cyTarget, text: text }) });
+  inp.value = ''; window.loadCyNotes();
+};
+// 피드 작성자 닉네임(@누구) 클릭 시 미니홈피 열기 & 하단에 내 미니홈피 버튼 추가
+var nav = document.querySelector('nav');
+if (nav && !nav.innerHTML.includes('openCyworld')) {
+  nav.insertAdjacentHTML('beforeend', '<button onclick="openCyworld()">🏡</button>');
+}
+document.addEventListener('click', function(e){
+  var sp = e.target.closest('.card-header span');
+  if (sp && sp.textContent.trim().startsWith('@')) {
+    var name = sp.textContent.trim().split(' ')[0].replace('@','');
+    window.openCyworld(name);
+  }
+});
+</script>
+
+<style>
+  header { position: sticky; top: 0; z-index: 50; background: #fff; }
+  #cyworldModal { align-items: flex-start !important; padding-top: 10px !important; }
+  #cyBox { margin-top: 4px; }
+</style>
+<script>
+// 상단 헤더에 내 미니홈피 버튼 고정
+(function(){
+  var hdr = document.querySelector('header');
+  if (hdr) {
+    var oldBtn = document.getElementById('topCyBtn');
+    if (oldBtn) oldBtn.remove();
+    var btn = document.createElement('button');
+    btn.id = 'topCyBtn';
+    btn.textContent = '🏡 내 미니홈피';
+    btn.style.cssText = 'background:#ffeef4;border:1px solid #f3c2d2;border-radius:16px;padding:5px 10px;font-size:12px;font-weight:700;color:#d6336c;cursor:pointer;margin-left:6px;';
+    btn.onclick = function() { window.openCyworld(); };
+    hdr.appendChild(btn);
+  }
+})();
+
+// 혹시 남은 '조회순' 버튼 강제 제거
+document.querySelectorAll('#sortBar button, .sort-btn').forEach(function(b) {
+  if (b.textContent.trim() === '조회순') b.remove();
+});
+
+// 댓글 좋아요 확실히 동작하도록 재정의
+window.likeComment = async function(postId, idx) {
+  try {
+    var nick = localStorage.getItem('tg_nick') || '개발자';
+    var res = await fetch('/posts/' + encodeURIComponent(postId) + '/comment/' + idx + '/like', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ author: nick })
+    });
+    var data = await res.json();
+    if (!res.ok) throw new Error(data.error || ('오류 ' + res.status));
+    var i = (window.allPostsSorted || []).findIndex(function(x){ return x.id === postId; });
+    if (i !== -1) window.allPostsSorted[i] = data;
+    if (typeof window.renderCommentModal === 'function') window.renderCommentModal();
+  } catch (e) {
+    alert('댓글 좋아요 실패: ' + e.message);
+  }
+};
+
+// 미니홈피 열기 (내 닉네임 + TermuxGram 실제 유저 목록 + 내 홈피 꾸미기)
+window.openCyworld = async function(target) {
+  var me = localStorage.getItem('tg_nick') || '개발자';
+  window.cyTarget = target || me;
+  var modal = document.getElementById('cyworldModal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  modal.scrollTop = 0;
+
+  // TermuxGram에 있는 다른 사람들 미니홈피 바로가기 바 생성
+  var usersBar = document.getElementById('cyUsersBar');
+  if (!usersBar) {
+    usersBar = document.createElement('div');
+    usersBar.id = 'cyUsersBar';
+    usersBar.style.cssText = 'display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid rgba(0,0,0,.08);';
+    var box = document.getElementById('cyBox');
+    box.insertBefore(usersBar, box.firstChild);
+  }
+  try {
+    var users = await (await fetch('/api/users?t=' + Date.now())).json();
+    usersBar.innerHTML = users.map(function(u) {
+      var active = u === window.cyTarget;
+      return '<button onclick="openCyworld(\'' + u.replace(/'/g, '') + '\')" style="white-space:nowrap;padding:4px 10px;border-radius:12px;border:1px solid ' + (active ? '#d6336c' : '#ccc') + ';background:' + (active ? '#d6336c' : '#fff') + ';color:' + (active ? '#fff' : '#333') + ';font-size:12px;font-weight:600;">@' + u + '</button>';
+    }).join('');
+  } catch (e) {}
+
+  // 프로필 정보 불러오기
+  var p = await (await fetch('/api/profile/' + encodeURIComponent(window.cyTarget) + '?t=' + Date.now())).json();
+  document.getElementById('cyBox').style.background = p.theme || '#ffeef4';
+  document.getElementById('cyAvatar').textContent = p.avatar || '😎';
+  document.getElementById('cyTitle').textContent = '@' + window.cyTarget + '님의 미니홈피';
+  document.getElementById('cyBio').textContent = p.bio || '반갑습니다!';
+  document.getElementById('cyInAvatar').value = p.avatar || '😎';
+  document.getElementById('cyInTheme').value = p.theme || '#ffeef4';
+  document.getElementById('cyInBio').value = p.bio || '';
+
+  // 내 홈피일 때만 꾸미기 버튼 노출, 남의 홈피일 때만 일촌 추가 버튼 노출
+  document.getElementById('cyEditBtn').style.display = (window.cyTarget === me) ? 'block' : 'none';
+  document.getElementById('cyFriendBtn').style.display = (window.cyTarget === me) ? 'none' : 'block';
+  document.getElementById('cyEditPanel').style.display = 'none';
+  document.getElementById('cyNotePanel').style.display = 'none';
+
+  document.getElementById('cyBgmBox').innerHTML = p.bgmUrl
+    ? '<div>🎵 BGM: <b>' + (p.bgmName || '노래') + '</b></div><audio src="' + p.bgmUrl + '" controls style="width:100%;height:32px;margin-top:4px;"></audio>'
+    : '🎵 설정된 BGM이 없습니다. (내 홈피에서 꾸미기 → BGM 업로드 가능)';
+
+  // 그 사람의 게시물만 표시 (클릭 시 크게 보기)
+  var posts = await (await fetch('/posts?t=' + Date.now())).json();
+  window.allPostsSorted = posts;
+  var mine = posts.filter(function(x) { return x.author === window.cyTarget; });
+  document.getElementById('cyPosts').innerHTML = mine.length ? mine.map(function(x) {
+    var m = x.mediaType === 'video' ? '<video src="' + x.mediaUrl + '" style="width:100%;height:110px;object-fit:cover;border-radius:8px;cursor:pointer;"></video>'
+      : (x.mediaType === 'audio' ? '<div style="height:110px;background:#fff;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:12px;padding:6px;text-align:center;cursor:pointer;">🎵 ' + (x.fileName || '음악') + '</div>'
+      : '<img src="' + x.mediaUrl + '" style="width:100%;height:110px;object-fit:cover;border-radius:8px;cursor:pointer;">');
+    return '<div onclick="openMediaModal(\'' + x.id + '\')">' + m + '</div>';
+  }).join('') : '<div style="grid-column:1/3;text-align:center;color:#666;padding:16px;">올린 게시물이 없습니다.</div>';
+
+  if (typeof window.loadCyNotes === 'function') window.loadCyNotes();
+};
+</script>
+
+<style>
+  #tgStoryBar {
+    display: flex;
+    gap: 14px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    background: #fff;
+    border-bottom: 1px solid #efefef;
+    align-items: center;
+  }
+  #tgStoryBar::-webkit-scrollbar { display: none; }
+  .tg-story-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .tg-story-ring {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    padding: 2.5px;
+    background: linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tg-story-ring.me {
+    background: linear-gradient(45deg, #f09433, #dc2743, #bc1888);
+  }
+  .tg-story-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 16px;
+    color: #222;
+    border: 2px solid #fff;
+    box-sizing: border-box;
+  }
+  .tg-story-name {
+    font-size: 11px;
+    color: #333;
+    max-width: 64px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
+<script>
+// 실제 현재 로그인된 내 닉네임을 화면 헤더/로컬스토리지에서 정확히 가져오기
+window.getMyNick = function() {
+  var saved = localStorage.getItem('tg_nick');
+  if (saved && saved.trim()) return saved.trim().replace(/^@/, '');
+  var hdr = document.querySelector('header');
+  if (hdr) {
+    var m = hdr.textContent.match(/@([^s]+)/);
+    if (m && m[1]) return m[1].trim();
+  }
+  return '개발자';
+};
+
+// 상단 헤더 바로 아래에 동그란 전체 계정(스토리) 바 생성
+window.renderStoryBar = async function() {
+  var hdr = document.querySelector('header');
+  if (!hdr) return;
+  var bar = document.getElementById('tgStoryBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'tgStoryBar';
+    hdr.insertAdjacentElement('afterend', bar);
+  }
+  var me = window.getMyNick();
+  var users = [me];
+  try {
+    var list = await (await fetch('/api/users?t=' + Date.now())).json();
+    list.forEach(function(u) {
+      if (u && users.indexOf(u) === -1) users.push(u);
+    });
+  } catch (e) {}
+
+  bar.innerHTML = users.map(function(u) {
+    var isMe = (u === me);
+    var shortTxt = u.slice(0, 2);
+    var label = isMe ? '나' : u;
+    var safeU = u.replace(/'/g, '');
+    return '<div class="tg-story-item" onclick="window.openCyworld(\'' + safeU + '\')">' +
+      '<div class="tg-story-ring ' + (isMe ? 'me' : '') + '">' +
+        '<div class="tg-story-inner">' + shortTxt + '</div>' +
+      '</div>' +
+      '<div class="tg-story-name">' + label + '</div>' +
+    '</div>';
+  }).join('');
+};
+
+// 미니홈피 열기: 실제 닉네임 표시 + 내 홈피일 때 일촌 버튼 절대 안 뜨게 수정
+var _prevCyOpen = window.openCyworld;
+window.openCyworld = async function(target) {
+  var me = window.getMyNick();
+  var t = (target && target.trim()) ? target.trim().replace(/^@/, '') : me;
+  window.cyTarget = t;
+
+  var modal = document.getElementById('cyworldModal');
+  if (modal) {
+    modal.style.display = 'flex';
+    modal.scrollTop = 0;
+  }
+
+  // 제목을 먼저 실제 닉네임으로 즉시 변경 (@닉네임 문구 제거)
+  var titleEl = document.getElementById('cyTitle');
+  if (titleEl) titleEl.textContent = '@' + t + '님의 미니홈피';
+
+  // 내 홈피 vs 남의 홈피 버튼 엄격히 분리
+  var editBtn = document.getElementById('cyEditBtn');
+  var friendBtn = document.getElementById('cyFriendBtn');
+  if (t === me) {
+    if (editBtn) editBtn.style.display = 'block';
+    if (friendBtn) friendBtn.style.display = 'none';
+  } else {
+    if (editBtn) editBtn.style.display = 'none';
+    if (friendBtn) friendBtn.style.display = 'block';
+  }
+
+  // 기존 데이터 불러오기
+  if (typeof _prevCyOpen === 'function') {
+    try { await _prevCyOpen(t); } catch (e) {}
+  }
+
+  // _prevCyOpen 실행 후에도 제목/버튼 상태 재확정
+  if (titleEl) titleEl.textContent = '@' + t + '님의 미니홈피';
+  if (t === me) {
+    if (editBtn) editBtn.style.display = 'block';
+    if (friendBtn) friendBtn.style.display = 'none';
+  } else {
+    if (editBtn) editBtn.style.display = 'none';
+    if (friendBtn) friendBtn.style.display = 'block';
+  }
+};
+
+window.renderStoryBar();
+</script>
+<script>
+(async function(){
+  try {
+    var me = window.getMyNick ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+    await fetch('/api/profile/' + encodeURIComponent(me), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    if (window.renderStoryBar) window.renderStoryBar();
+  } catch(e) {}
+})();
+</script><script>
+window.uploadCyPhoto = async function(type) {
+  var id = type === 'bg' ? 'cyBgInput' : 'cyAvInput';
+  var f = document.getElementById(id).files[0];
+  if (!f) return;
+  var me = window.getMyNick ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+  var t = (window.cyTarget || me).replace(/^@/,'').trim();
+  var fd = new FormData(); fd.append('photo', f);
+  var r = await fetch('/api/profile/' + encodeURIComponent(t) + '/photo?type=' + type, { method:'POST', body:fd });
+  var u = await r.json();
+  if (type === 'bg' && u.bgUrl) {
+    document.getElementById('cyBox').style.background = 'url(' + u.bgUrl + '?t=' + Date.now() + ') center/cover no-repeat';
+  }
+  if (type === 'avatar' && u.avatarUrl) {
+    document.getElementById('cyAvatar').innerHTML = '<img src="' + u.avatarUrl + '?t=' + Date.now() + '" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">';
+  }
+  if (window.renderStoryBar) window.renderStoryBar();
+  alert((type === 'bg' ? '배경' : '프로필') + ' 사진이 변경되었습니다!');
+};
+var _oldEditToggle = window.toggleCySection;
+window.toggleCySection = function(id) {
+  if (_oldEditToggle) _oldEditToggle(id);
+  var ep = document.getElementById('cyEditPanel');
+  if (ep && !document.getElementById('cyPhotoInputs')) {
+    ep.insertAdjacentHTML('afterbegin', '<div id="cyPhotoInputs" style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid #eee;font-size:12px;">' +
+      '<div style="margin-bottom:4px;">📷 프로필 사진: <input type="file" id="cyAvInput" accept="image/*" onchange="uploadCyPhoto(\'avatar\')" style="font-size:11px;"></div>' +
+      '<div>🖼️ 홈피 배경 사진: <input type="file" id="cyBgInput" accept="image/*" onchange="uploadCyPhoto(\'bg\')" style="font-size:11px;"></div>' +
+      '</div>');
+  }
+};
+var _oldOpenCy2 = window.openCyworld;
+window.openCyworld = async function(target) {
+  if (_oldOpenCy2) await _oldOpenCy2(target);
+  var t = (window.cyTarget || target || (window.getMyNick ? window.getMyNick() : '개발자')).replace(/^@/,'').trim();
+  var p = await (await fetch('/api/profile/' + encodeURIComponent(t) + '?t=' + Date.now())).json();
+  if (p.bgUrl) document.getElementById('cyBox').style.background = 'url(' + p.bgUrl + '?t=' + Date.now() + ') center/cover no-repeat';
+  if (p.avatarUrl) document.getElementById('cyAvatar').innerHTML = '<img src="' + p.avatarUrl + '?t=' + Date.now() + '" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">';
+};
+window.renderStoryBar && window.renderStoryBar();
+</script>
+<script>
+// 1. 꾸미기 패널에서 이모지 입력창 완전히 제거
+function removeEmojiInput() {
+  var avIn = document.getElementById('cyInAvatar');
+  if (avIn) {
+    var row = avIn.parentElement;
+    if (row && row.textContent.includes('이모지')) {
+      // 배경색 input은 살리고 이모지 텍스트/input만 제거
+      var themeIn = document.getElementById('cyInTheme');
+      if (themeIn) {
+        row.innerHTML = '배경색: ';
+        row.appendChild(themeIn);
+      }
+    } else {
+      avIn.remove();
+    }
+  }
+}
+removeEmojiInput();
+
+// 2. 상단 동그란 프로필 바에 서버의 모든 계정(게시물 작성자 포함) 무조건 표시
+window.renderStoryBar = async function() {
+  var bar = document.getElementById('tgStoryBar');
+  var hdr = document.querySelector('header');
+  if (!hdr) return;
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'tgStoryBar';
+    hdr.insertAdjacentElement('afterend', bar);
+  }
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+  var userSet = {};
+  userSet[me] = true;
+
+  try {
+    var uList = await (await fetch('/api/users?t=' + Date.now())).json();
+    if (Array.isArray(uList)) uList.forEach(function(u){ if(u) userSet[u] = true; });
+  } catch(e) {}
+
+  try {
+    var pList = await (await fetch('/posts?t=' + Date.now())).json();
+    if (Array.isArray(pList)) pList.forEach(function(p){ if(p.author) userSet[p.author] = true; });
+  } catch(e) {}
+
+  var users = Object.keys(userSet);
+  bar.innerHTML = users.map(function(u) {
+    var isMe = (u === me);
+    var safeU = u.replace(/'/g, '');
+    return '<div class="tg-story-item" onclick="window.openCyworld(\'' + safeU + '\')">' +
+      '<div class="tg-story-ring ' + (isMe ? 'me' : '') + '">' +
+        '<div class="tg-story-inner">' + u.slice(0, 2) + '</div>' +
+      '</div>' +
+      '<div class="tg-story-name">' + (isMe ? '나' : u) + '</div>' +
+    '</div>';
+  }).join('');
+};
+
+// 3. 프로필 저장 시 배경색이 무조건 즉시 바뀌도록 수정 (기존 배경 사진 덮어쓰기 방지)
+window.saveCyProfile = async function() {
+  try {
+    var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+    var t = (window.cyTarget || me).replace(/^@/,'').trim();
+    var theme = document.getElementById('cyInTheme').value || '#ffeef4';
+    var bio = document.getElementById('cyInBio').value || '';
+
+    var res = await fetch('/api/profile/' + encodeURIComponent(t), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme: theme, bio: bio, bgUrl: '' })
+    });
+    if (!res.ok) throw new Error('저장 실패 ' + res.status);
+    var u = await res.json();
+
+    var box = document.getElementById('cyBox');
+    box.style.backgroundImage = 'none';
+    box.style.backgroundColor = u.theme || theme;
+    box.style.background = u.theme || theme;
+    document.getElementById('cyBio').textContent = u.bio || bio;
+    document.getElementById('cyEditPanel').style.display = 'none';
+    alert('배경색과 상태메시지가 저장되었습니다!');
+  } catch (e) {
+    alert('저장 오류: ' + e.message);
+  }
+};
+
+// 4. 미니홈피 열 때마다 이모지 입력창 숨김 유지
+var _oldTog = window.toggleCySection;
+window.toggleCySection = function(id) {
+  if (_oldTog) _oldTog(id);
+  removeEmojiInput();
+};
+
+// 실행 즉시 상단 바 갱신
+window.renderStoryBar();
+</script>
+
+
+<div id="tgLoginModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:9999;justify-content:center;align-items:center;padding:16px;">
+  <div style="background:#fff;width:100%;max-width:340px;border-radius:18px;padding:24px 20px;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.35);">
+    <div style="font-size:24px;font-weight:800;color:#d6336c;margin-bottom:4px;">TermuxGram</div>
+    <div style="font-size:13px;color:#666;margin-bottom:16px;">계정으로 간편하게 로그인하세요</div>
+
+    <div id="tgLoginMain">
+      <button onclick="openProviderLogin('google')" style="width:100%;padding:11px;margin-bottom:10px;border:1px solid #ddd;border-radius:10px;background:#fff;color:#222;font-weight:700;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;">
+        <span style="color:#ea4335;font-weight:900;">G</span> Google 계정으로 계속하기
+      </button>
+      <button onclick="openProviderLogin('apple')" style="width:100%;padding:11px;margin-bottom:10px;border:none;border-radius:10px;background:#000;color:#fff;font-weight:700;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;">
+         Apple(iPhone/iPad)로 계속하기
+      </button>
+      <div style="font-size:11px;color:#999;margin-top:6px;">
+        * 실제 OAuth 연동 전 이메일 기반 간편 로그인으로 동작합니다.
+      </div>
+    </div>
+
+    <div id="tgLoginEmailBox" style="display:none;text-align:left;">
+      <div id="tgProviderTitle" style="font-size:13px;font-weight:700;color:#333;margin-bottom:8px;"></div>
+      <input id="tgEmailInput" type="email" placeholder="이메일 입력 (예: user@gmail.com)" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:10px;font-size:14px;box-sizing:border-box;margin-bottom:8px;">
+      <input id="tgDisplayNick" type="text" placeholder="표시할 닉네임 (선택사항)" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:10px;font-size:14px;box-sizing:border-box;margin-bottom:10px;">
+      <button onclick="submitProviderLogin()" style="width:100%;padding:11px;border:none;border-radius:10px;background:#0095f6;color:#fff;font-weight:700;font-size:14px;cursor:pointer;margin-bottom:8px;">로그인</button>
+      <button onclick="backToProviderList()" style="width:100%;padding:8px;border:1px solid #eee;border-radius:10px;background:#f8f9fa;color:#555;font-size:12px;cursor:pointer;">← 뒤로 가기</button>
+    </div>
+  </div>
+</div>
+<script>
+window._selectedProvider = 'google';
+
+window.openProviderLogin = function(provider) {
+  window._selectedProvider = provider;
+  document.getElementById('tgLoginMain').style.display = 'none';
+  document.getElementById('tgLoginEmailBox').style.display = 'block';
+  var title = document.getElementById('tgProviderTitle');
+  var inp = document.getElementById('tgEmailInput');
+  if (provider === 'google') {
+    title.textContent = 'Google 계정 로그인';
+    inp.placeholder = 'Google 이메일 (예: hong@gmail.com)';
+  } else {
+    title.textContent = 'Apple (iPhone / iPad) 로그인';
+    inp.placeholder = 'Apple ID 이메일 (예: hong@icloud.com)';
+  }
+  inp.value = '';
+  document.getElementById('tgDisplayNick').value = '';
+  inp.focus();
+};
+
+window.backToProviderList = function() {
+  document.getElementById('tgLoginEmailBox').style.display = 'none';
+  document.getElementById('tgLoginMain').style.display = 'block';
+};
+
+window.submitProviderLogin = async function() {
+  var email = (document.getElementById('tgEmailInput').value || '').trim().toLowerCase();
+  var customNick = (document.getElementById('tgDisplayNick').value || '').trim().replace(/^@/, '');
+  if (!email || !email.includes('@')) {
+    return alert('올바른 이메일 주소를 입력해 주세요.');
+  }
+  var nick = customNick || email.split('@')[0];
+  localStorage.setItem('tg_nick', nick);
+  localStorage.setItem('tg_email', email);
+  localStorage.setItem('tg_provider', window._selectedProvider);
+
+  await fetch('/api/profile/' + encodeURIComponent(nick), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: email,
+      provider: window._selectedProvider
+    })
+  }).catch(function(){});
+
+  document.getElementById('tgLoginModal').style.display = 'none';
+  location.reload();
+};
+</script>
+
+<style>
+.liked-heart { color: #ed4956 !important; font-weight: 700; }
+</style>
+<script>
+window.toggleLike = async function(id) {
+  var nick = window.getMyNick ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+  var card = document.getElementById('post-' + id);
+  var btn = card ? card.querySelector('.actions button') : null;
+  var cnt = btn ? btn.nextElementSibling : null;
+
+  // 누르자마자 먼저 빨간색/흰색 토글 (즉시 반응)
+  if (btn) {
+    var wasLiked = btn.textContent.includes('❤️');
+    btn.textContent = wasLiked ? '🤍' : '❤️';
+    btn.classList.toggle('liked-heart', !wasLiked);
+    if (cnt) {
+      var n = parseInt(cnt.textContent || '0', 10) || 0;
+      cnt.textContent = wasLiked ? Math.max(0, n - 1) : (n + 1);
+      cnt.classList.toggle('liked-heart', !wasLiked);
+    }
+  }
+
+  try {
+    var res = await fetch('/posts/' + encodeURIComponent(id) + '/like', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ author: nick })
+    });
+    if (res.ok && window.loadPosts) {
+      window.loadPosts();
+    }
+  } catch (e) {}
+};
+</script>
+<script>
+window.toggleFriend = async function() {
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+  var t = (window.cyTarget || '').replace(/^@/, '').trim();
+  if (!t || t === me) return alert('본인에게는 일촌을 신청할 수 없습니다.');
+  try {
+    var r = await fetch('/api/friend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: me, to: t })
+    });
+    var d = await r.json();
+    if (!r.ok) throw new Error(d.error || '실패');
+    var btn = document.getElementById('cyFriendBtn');
+    if (btn) btn.textContent = d.added ? '💔 일촌 해제' : '🤝 일촌 추가';
+    alert(d.added ? ('@' + t + '님과 일촌이 되었습니다!') : ('@' + t + '님과 일촌이 해제되었습니다.'));
+    window.renderCyFriends();
+  } catch (e) {
+    alert('일촌 처리 실패: ' + e.message);
+  }
+};
+
+window.renderCyFriends = async function() {
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+  var t = (window.cyTarget || me).replace(/^@/, '').trim();
+  var box = document.getElementById('cyBox');
+  if (!box) return;
+  var area = document.getElementById('cyFriendsList');
+  if (!area) {
+    area = document.createElement('div');
+    area.id = 'cyFriendsList';
+    area.style.cssText = 'margin-top:10px;padding:8px 10px;background:rgba(255,255,255,.75);border-radius:10px;font-size:12px;';
+    var postsEl = document.getElementById('cyPosts');
+    if (postsEl) box.insertBefore(area, postsEl);
+    else box.appendChild(area);
+  }
+  try {
+    var p = await (await fetch('/api/profile/' + encodeURIComponent(t) + '?t=' + Date.now())).json();
+    var list = Array.isArray(p.friends) ? p.friends : [];
+    var btn = document.getElementById('cyFriendBtn');
+    if (btn && t !== me) {
+      btn.onclick = window.toggleFriend;
+      btn.textContent = list.includes(me) ? '💔 일촌 해제' : '🤝 일촌 추가';
+    }
+    area.innerHTML = '<b>🤝 일촌 목록 (' + list.length + ')</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">' +
+      (list.length ? list.map(function(f){
+        var sf = f.replace(/'/g, '');
+        return '<button onclick="window.openCyworld(\'' + sf + '\')" style="padding:3px 9px;border-radius:12px;border:1px solid #f3c2d2;background:#fff;color:#d6336c;font-size:11px;font-weight:600;cursor:pointer;">@' + f + '</button>';
+      }).join('') : '<span style="color:#777;">아직 일촌이 없습니다.</span>') + '</div>';
+  } catch (e) {}
+};
+
+var _oldCyF = window.openCyworld;
+window.openCyworld = async function(target) {
+  if (_oldCyF) await _oldCyF(target);
+  await window.renderCyFriends();
+};
+</script>
+<script>
+// 일촌 버튼(#cyFriendBtn) 클릭을 최우선으로 가로채서 무조건 실행
+document.addEventListener('click', async function(e) {
+  var btn = e.target.closest ? e.target.closest('#cyFriendBtn') : null;
+  if (!btn) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+  var titleEl = document.getElementById('cyTitle');
+  var fromTitle = titleEl ? titleEl.textContent.replace(/^@/, '').replace(/님의 미니홈피.*/, '').trim() : '';
+  var t = (window.cyTarget || fromTitle).replace(/^@/, '').trim();
+
+  if (!t) return alert('상대방 닉네임을 찾지 못했습니다.');
+  if (t === me) return alert('본인(' + me + ')에게는 일촌을 신청할 수 없습니다.');
+
+  try {
+    var r = await fetch('/api/friend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: me, to: t })
+    });
+    var text = await r.text();
+    var d;
+    try { d = JSON.parse(text); } catch(_) { throw new Error('서버 응답 오류(' + r.status + '): ' + text.slice(0, 60)); }
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+
+    btn.textContent = d.added ? '💔 일촌 해제' : '🤝 일촌 추가';
+    alert(d.added ? ('@' + t + '님과 일촌이 되었습니다!') : ('@' + t + '님과 일촌이 해제되었습니다.'));
+    if (window.renderCyFriends) window.renderCyFriends();
+  } catch (err) {
+    alert('일촌 처리 오류: ' + err.message);
+  }
+}, true);
+</script>
+<script>
+window.renderChatIlchon = async function() {
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
+  // 채팅 모달/탭 영역 자동 탐색
+  var chatBox = document.getElementById('chatModal') ||
+                document.getElementById('chatView') ||
+                document.getElementById('chatTab') ||
+                document.getElementById('chatList') ||
+                document.querySelector('[id*="chat" i]');
+  if (!chatBox) return;
+
+  var sec = document.getElementById('chatIlchonSection');
+  if (!sec) {
+    sec = document.createElement('div');
+    sec.id = 'chatIlchonSection';
+    sec.style.cssText = 'margin:10px 12px;padding:10px 12px;background:#fff5f8;border:1px solid #f3c2d2;border-radius:12px;font-size:13px;color:#333;';
+    // 채팅 목록의 위쪽(대화방/친구 탭 근처)에 깔끔하게 삽입
+    chatBox.insertBefore(sec, chatBox.firstChild);
+  }
+
+  try {
+    var p = await (await fetch('/api/profile/' + encodeURIComponent(me) + '?t=' + Date.now())).json();
+    var list = Array.isArray(p.friends) ? p.friends : [];
+    sec.innerHTML =
+      '<div style="font-weight:700;color:#d6336c;margin-bottom:6px;">🤝 일촌 목록 (' + list.length + ')</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+      (list.length
+        ? list.map(function(f) {
+            var sf = f.replace(/'/g, '');
+            return '<button onclick="window.openCyworld(\'' + sf + '\')" style="padding:5px 10px;border-radius:14px;border:1px solid #f3c2d2;background:#fff;color:#d6336c;font-size:12px;font-weight:600;cursor:pointer;">@' + f + ' 홈피</button>';
+          }).join('')
+        : '<span style="color:#888;font-size:12px;">아직 일촌이 없습니다. 상대 미니홈피에서 일촌 추가를 눌러보세요!</span>'
+      ) +
+      '</div>';
+  } catch (e) {}
+};
+
+// 하단 채팅 아이콘(💬) 클릭 시마다 일촌 목록 자동 갱신
+document.addEventListener('click', function(e) {
+  var el = e.target;
+  if (!el) return;
+  var txt = (el.textContent || '').trim();
+  var id = el.id || '';
+  if (txt.includes('💬') || txt.includes('채팅') || txt.includes('대화방') || txt.includes('친구') || id.toLowerCase().includes('chat')) {
+    setTimeout(window.renderChatIlchon, 150);
+  }
+});
+
+// 초기 실행
+setTimeout(window.renderChatIlchon, 500);
+</script>
+<script>
+window.renderChatIlchon = async function() {
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '홍당무');
+  var sec = document.getElementById('chatIlchonSection');
+  if (!sec) {
+    sec = document.createElement('div');
+    sec.id = 'chatIlchonSection';
+  }
+  sec.style.cssText = 'margin:14px 12px;padding:12px;background:#fff5f8;border:1px solid #f3c2d2;border-radius:12px;font-size:13px;color:#333;display:block;';
+  // 먼저 기본 제목을 즉시 표시 (빈 박스 방지)
+  sec.innerHTML = '<div style="font-weight:700;color:#d6336c;margin-bottom:6px;">🤝 일촌 목록 (불러오는 중...)</div>';
+
+  // "접속 중인 친구" 영역 바로 아래로 이동
+  var allEls = document.querySelectorAll('h1,h2,h3,h4,div,p');
+  var placed = false;
+  for (var i = 0; i < allEls.length; i++) {
+    var txt = (allEls[i].textContent || '').trim();
+    if (txt.includes('현재 다른 접속자가 없습니다') || txt.includes('접속 중인 친구')) {
+      allEls[i].parentElement.insertAdjacentElement('afterend', sec);
+      placed = true;
+      break;
+    }
+  }
+  if (!placed) {
+    var chatBox = document.getElementById('chatModal') || document.getElementById('chatView') || document.getElementById('chatTab') || document.querySelector('[id*="chat" i]');
+    if (chatBox) chatBox.appendChild(sec);
+  }
+
+  try {
+    var r = await fetch('/api/profile/' + encodeURIComponent(me) + '?t=' + Date.now());
+    var p = await r.json();
+    var list = Array.isArray(p.friends) ? p.friends : [];
+    sec.innerHTML =
+      '<div style="font-weight:700;color:#d6336c;margin-bottom:6px;">🤝 일촌 목록 (' + list.length + ')</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+      (list.length
+        ? list.map(function(f) {
+            var sf = f.replace(/'/g, '');
+            return '<button onclick="window.openCyworld(\'' + sf + '\')" style="padding:5px 10px;border-radius:14px;border:1px solid #f3c2d2;background:#fff;color:#d6336c;font-size:12px;font-weight:600;cursor:pointer;">@' + f + ' 홈피</button>';
+          }).join('')
+        : '<span style="color:#888;font-size:12px;">아직 일촌이 없습니다. 상대 미니홈피에서 일촌 추가를 눌러보세요!</span>'
+      ) +
+      '</div>';
+  } catch (e) {
+    sec.innerHTML = '<div style="font-weight:700;color:#d6336c;margin-bottom:4px;">🤝 일촌 목록</div><div style="color:#888;font-size:12px;">불러오기 실패: ' + e.message + '</div>';
+  }
+};
+setTimeout(window.renderChatIlchon, 300);
+</script><script>
+// 두 사람만의 고정 1:1 방 ID 생성 (오프라인이어도 같은 방 사용)
+window.getDmRoomId = function(a, b) {
+  return 'dm:' + [String(a).trim(), String(b).trim()].sort().join('__');
+};
+
+window.openIlchonDM = function(target) {
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '홍당무');
+  var roomId = window.getDmRoomId(me, target);
+  // 기존 앱의 채팅방 열기 함수가 있으면 재사용
+  if (typeof window.openPrivateChat === 'function') return window.openPrivateChat(target);
+  if (typeof window.openChatRoom === 'function') return window.openChatRoom(roomId, target + '님과의 1:1 대화');
+  if (typeof window.joinRoom === 'function') return window.joinRoom(roomId);
+  alert(target + '님과의 1:1 방(' + roomId + ')을 열 준비가 되었습니다. 기존 1:1 함수명을 알려주시면 바로 연결해 드릴게요!');
+};
+
+window.callIlchon = function(target, mode) {
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '홍당무');
+  var label = mode === 'video' ? '페이스톡' : '보이스톡';
+  // 기존 앱의 통화 함수가 있으면 즉시 연결
+  if (typeof window.startCall === 'function') return window.startCall(target, mode);
+  if (typeof window.socket !== 'undefined' && window.socket && window.socket.emit) {
+    window.socket.emit('call-user', { from: me, to: target, mode: mode, type: mode });
+  }
+  // 브라우저 알림 권한 요청 (상대방 화면에서 실시간 알림 표시용)
+  if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
+  alert('📞 ' + target + '님에게 ' + label + '을 걸고 있습니다...');
+};
+
+// 일촌 목록에 홈피 + 1:1 + 보이스톡 + 페이스톡 버튼 렌더링
+window.renderChatIlchon = async function() {
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '홍당무');
+  var sec = document.getElementById('chatIlchonSection');
+  if (!sec) return;
+  try {
+    var r = await fetch('/api/profile/' + encodeURIComponent(me) + '?t=' + Date.now());
+    var p = await r.json();
+    var list = Array.isArray(p.friends) ? p.friends : [];
+    sec.innerHTML =
+      '<div style="font-weight:700;color:#d6336c;margin-bottom:8px;">🤝 일촌 목록 (' + list.length + ')</div>' +
+      (list.length
+        ? list.map(function(f) {
+            var sf = f.replace(/'/g, '');
+            return '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 8px;margin-bottom:6px;background:#fff;border:1px solid #f3c2d2;border-radius:10px;">' +
+              '<button onclick="window.openCyworld(\'' + sf + '\')" style="border:none;background:none;color:#d6336c;font-weight:700;font-size:13px;cursor:pointer;padding:2px 4px;">@' + f + '</button>' +
+              '<div style="display:flex;gap:4px;">' +
+                '<button onclick="window.openIlchonDM(\'' + sf + '\')" style="padding:4px 8px;border-radius:8px;border:1px solid #ddd;background:#f8f9fa;font-size:11px;cursor:pointer;">💬 1:1</button>' +
+                '<button onclick="window.callIlchon(\'' + sf + '\',\'audio\')" style="padding:4px 7px;border-radius:8px;border:1px solid #b2f2bb;background:#ebfbee;font-size:11px;cursor:pointer;">📞</button>' +
+                '<button onclick="window.callIlchon(\'' + sf + '\',\'video\')" style="padding:4px 7px;border-radius:8px;border:1px solid #a5d8ff;background:#e7f5ff;font-size:11px;cursor:pointer;">📹</button>' +
+              '</div>' +
+            '</div>';
+          }).join('')
+        : '<span style="color:#888;font-size:12px;">아직 일촌이 없습니다. 상대 미니홈피에서 일촌 추가를 눌러보세요!</span>'
+      );
+  } catch (e) {}
+};
+setTimeout(window.renderChatIlchon, 300);
+</script><script>
+function urlBase64ToUint8Array(base64String) {
+  var padding = '='.repeat((4 - base64String.length % 4) % 4);
+  var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  var rawData = window.atob(base64);
+  var outputArray = new Uint8Array(rawData.length);
+  for (var i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+
+window.enableTgPush = async function() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return alert('이 브라우저는 백그라운드 푸시 알림을 지원하지 않습니다. (localhost 또는 HTTPS 주소 필요)');
+    }
+    var perm = await Notification.requestPermission();
+    if (perm !== 'granted') return alert('알림 권한을 허용해야 화면이 꺼져도 연락이 옵니다.');
+    var reg = await navigator.serviceWorker.register('/sw.js');
+    var kRes = await (await fetch('/api/push/key')).json();
+    if (!kRes.publicKey) throw new Error('VAPID 키 없음');
+    var sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(kRes.publicKey)
+    });
+    var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '홍당무');
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nick: me, subscription: sub })
+    });
+    var btn = document.getElementById('tgPushBtn');
+    if (btn) btn.textContent = '🔔 켜짐';
+    alert('백그라운드 알림이 켜졌습니다! 이제 화면을 꺼놔도 연락이 옵니다.');
+  } catch (e) {
+    alert('알림 설정 오류: ' + e.message);
+  }
+};
+
+// 일촌에게 보이스톡/페이스톡 걸 때 실제 푸시 알림 발송
+var _oldCallIlchon = window.callIlchon;
+window.callIlchon = async function(target, mode) {
+  var me = (typeof window.getMyNick === 'function') ? window.getMyNick() : (localStorage.getItem('tg_nick') || '홍당무');
+  var label = mode === 'video' ? '페이스톡' : '보이스톡';
+  fetch('/api/push/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      to: target,
+      title: '📞 ' + me + '님의 ' + label,
+      body: '지금 터치해서 받기',
+      url: '/'
+    })
+  }).catch(function(){});
+  if (_oldCallIlchon) _oldCallIlchon(target, mode);
+};
+
+// 상단 헤더에 알림 켜기 버튼 추가
+(function(){
+  var hdr = document.querySelector('header');
+  if (hdr && !document.getElementById('tgPushBtn')) {
+    var b = document.createElement('button');
+    b.id = 'tgPushBtn';
+    b.textContent = '🔔 알림';
+    b.style.cssText = 'background:#fff5f8;border:1px solid #f3c2d2;border-radius:12px;padding:4px 8px;font-size:11px;color:#d6336c;margin-left:4px;cursor:pointer;font-weight:700;';
+    b.onclick = window.enableTgPush;
+    hdr.appendChild(b);
+  }
+})();
+</script>
+<script>
+window.sharePost = async function(postId) {
+  var url = location.origin + '/?post=' + encodeURIComponent(postId);
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'TermuxGram 게시물', text: 'TermuxGram 게시물을 공유합니다!', url: url });
+      return;
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    alert('게시물 링크가 복사되었습니다!
+' + url);
+  } catch (e) {
+    prompt('아래 링크를 복사하세요:', url);
+  }
+};
+
+window.ensureShareButtons = function() {
+  var cards = document.querySelectorAll('[id^="post-"]');
+  cards.forEach(function(card) {
+    if (card.querySelector('.tg-share-btn')) return;
+    var postId = card.id.replace(/^post-/, '');
+    var actions = card.querySelector('.actions');
+    if (!actions) {
+      // .actions 클래스가 없을 경우 댓글/좋아요 줄 자동 탐색
+      var btns = card.querySelectorAll('button, span');
+      for (var i = 0; i < btns.length; i++) {
+        if ((btns[i].textContent || '').includes('댓글')) {
+          actions = btns[i].parentElement;
+          break;
+        }
+      }
+    }
+    if (!actions) return;
+    var btn = document.createElement('button');
+    btn.className = 'tg-share-btn';
+    btn.type = 'button';
+    btn.textContent = '🔗 공유';
+    btn.style.cssText = 'margin-left:8px;padding:3px 9px;border-radius:12px;border:1px solid #ddd;background:#f8f9fa;color:#444;font-size:12px;font-weight:600;cursor:pointer;';
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      window.sharePost(postId);
+    };
+    actions.appendChild(btn);
+  });
+};
+
+// 게시물 목록이 새로고침되거나 렌더링될 때마다 공유 버튼 자동 유지
+var _oldLoadPosts = window.loadPosts;
+if (typeof _oldLoadPosts === 'function') {
+  window.loadPosts = async function() {
+    var r = await _oldLoadPosts.apply(this, arguments);
+    setTimeout(window.ensureShareButtons, 100);
+    return r;
+  };
+}
+setInterval(window.ensureShareButtons, 800);
+setTimeout(window.ensureShareButtons, 300);
+</script>
+<script>
+window.forceAddShare = function() {
+  // '댓글' 글자가 있는 버튼이나 span 옆에 공유 버튼을 무조건 붙임
+  var nodes = document.querySelectorAll('button, span, a');
+  nodes.forEach(function(el) {
+    var txt = (el.textContent || '').trim();
+    if (!txt.includes('댓글') || txt.length > 15) return;
+    var row = el.parentElement;
+    if (!row || row.querySelector('.tg-share-btn')) return;
+
+    // 가장 가까운 카드에서 게시물 id 추출 (없으면 'all')
+    var card = el.closest('[id*="post"], .post, .card, article') || row.parentElement;
+    var postId = (card && card.id) ? card.id.replace(/^post-/, '') : '';
+
+    var btn = document.createElement('button');
+    btn.className = 'tg-share-btn';
+    btn.type = 'button';
+    btn.textContent = '🔗 공유';
+    btn.style.cssText = 'margin-left:8px;padding:3px 9px;border-radius:12px;border:1px solid #ddd;background:#f8f9fa;color:#333;font-size:12px;font-weight:600;cursor:pointer;';
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      var url = postId ? (location.origin + '/?post=' + encodeURIComponent(postId)) : location.href;
+      if (navigator.share) {
+        navigator.share({ title: 'TermuxGram', text: '게시물을 공유합니다!', url: url }).catch(function(){});
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(url).then(function(){ alert('링크가 복사되었습니다!\n' + url); });
+      } else {
+        prompt('아래 링크를 복사하세요:', url);
+      }
+    };
+    row.appendChild(btn);
+  });
+};
+setInterval(window.forceAddShare, 600);
+setTimeout(window.forceAddShare, 200);
+</script></body>
+</html>
