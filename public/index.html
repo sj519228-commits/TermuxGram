@@ -362,7 +362,7 @@ async function startCall(target, callType) {
   document.getElementById('incomingBtns').style.display = 'none';
   document.getElementById('activeCallBtns').style.display = 'flex';
   try {
-    localStream = await tgAcquireMedia(callType === 'video'); window.localStream = localStream;
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' }); window.localStream = localStream;
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
@@ -391,7 +391,7 @@ async function acceptCall() {
   document.getElementById('activeCallBtns').style.display = 'flex';
   document.getElementById('callStatus').textContent = `${currentPeer}님과 통화 중`;
   try {
-    localStream = await tgAcquireMedia(pendingCallType === 'video'); window.localStream = localStream;
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: pendingCallType === 'video' }); window.localStream = localStream;
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
