@@ -23,18 +23,36 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Capacitor & init Android project
+      - name: Prepare web & Capacitor project
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init TermuxGram com.termuxgram.app --web-dir public
+          if [ ! -f package.json ]; then
+            npm init -y
+          fi
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.name = pkg.name || "termuxgram";
+            pkg.version = pkg.version || "1.0.0";
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
+          '
+          npm install --no-audit --no-fund @capacitor/core @capacitor/cli @capacitor/android
+          cat << 'CAP' > capacitor.config.json
+          {
+            "appId": "com.termuxgram.app",
+            "appName": "TermuxGram",
+            "webDir": "public"
+          }
+          CAP
           npx cap add android
           npx cap sync android
 
       - name: Build Debug APK
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
