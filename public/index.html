@@ -1081,7 +1081,18 @@ window.saveCyProfile = async function() {
 
     var box = document.getElementById('cyBox');
     box.style.backgroundImage = 'none';
-    box.style.backgroundColor = u.theme || theme;
+    (function(){
+  const bgImg = (u && (u.bgImage || u.bgUrl || u.coverImage)) || window.__tgBgImage || "";
+  if (bgImg) {
+    box.style.backgroundColor = "transparent";
+    box.style.backgroundImage = `url("${bgImg}")`;
+    box.style.backgroundSize = "cover";
+    box.style.backgroundPosition = "center";
+  } else {
+    box.style.backgroundImage = "none";
+    box.style.backgroundColor = (u && u.theme) || theme || "#ffffff";
+  }
+})();
     box.style.background = u.theme || theme;
     document.getElementById('cyBio').textContent = u.bio || bio;
     document.getElementById('cyEditPanel').style.display = 'none';
@@ -1662,5 +1673,157 @@ window.forceAddShare = function() {
 };
 setInterval(window.forceAddShare, 600);
 setTimeout(window.forceAddShare, 200);
-</script></body>
+</script>
+<style id="tg-decor-style">
+  body:not([data-active-tab="chat"]) [data-tg-buddy-list],
+  body:not([data-active-tab="chat"]) .buddy-list-section { display: none !important; }
+  #tgStickerLayer { position: relative; width: 100%; min-height: 260px; overflow: hidden; }
+  .tg-sticker-item {
+    position: absolute; transform-origin: center center;
+    user-select: none; touch-action: none; cursor: grab; line-height: 1;
+  }
+  .tg-sticker-item.selected { outline: 2px dashed #ff4d8d; border-radius: 6px; }
+  #tgStickerBar {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    padding: 8px; margin: 8px 0; background: #fff7fa; border: 1px solid #ffd0e2; border-radius: 10px;
+  }
+</style>
+<script id="tg-decor-script">
+(function(){
+  // 탭 상태 동기화 (채팅 탭 외에는 일촌 목록 숨김)
+  const syncTab = () => {
+    const txt = (document.body.innerText || "");
+    const active = document.querySelector('.tab-btn.active, [data-tab].active, .nav-btn.active');
+    const key = (active && (active.dataset.tab || active.textContent || "")).toLowerCase();
+    const isChat = key.includes("채팅") || key.includes("chat") || !!document.querySelector("#chatView:not([style*='display: none']), .chat-room.active");
+    document.body.setAttribute("data-active-tab", isChat ? "chat" : "other");
+    document.querySelectorAll("*").forEach(el => {
+      if (el.children.length === 0 && el.textContent && el.textContent.includes("일촌 목록 (")) {
+        const sec = el.closest("section, div");
+        if (sec && sec.id !== "app") {
+          sec.setAttribute("data-tg-buddy-list", "1");
+          sec.style.display = isChat ? "" : "none";
+        }
+      }
+    });
+  };
+  setInterval(syncTab, 600);
+
+  // 배경사진 지정/해제 헬퍼 (사진 있으면 배경색 제거, 사진 지우면 배경색 복구)
+  window.tgSetHomeBgPhoto = function(dataOrUrl) {
+    window.__tgBgImage = dataOrUrl || "";
+    const box = document.querySelector("#cyworldBox, .cyworld-box, #minihomeBox, .minihome-box");
+    if (!box) return;
+    if (window.__tgBgImage) {
+      box.style.backgroundColor = "transparent";
+      box.style.backgroundImage = `url("${window.__tgBgImage}")`;
+      box.style.backgroundSize = "cover";
+      box.style.backgroundPosition = "center";
+    } else {
+      box.style.backgroundImage = "none";
+      const picker = document.querySelector('input[type="color"]');
+      box.style.backgroundColor = (picker && picker.value) || "#ffffff";
+    }
+  };
+
+  // 스티커/이모지 자유 배치(좌표 % + 회전 각도 deg)
+  const STORAGE_KEY = "tg_cyworld_stickers_v1";
+  let stickers = [];
+  try { stickers = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); } catch(_) {}
+  let selectedId = null;
+
+  function saveStickers() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(stickers)); } catch(_) {}
+  }
+
+  function ensureStickerUI() {
+    const host = document.querySelector("#cyworldBox, .cyworld-box, #minihomeBox, .minihome-box");
+    if (!host) return null;
+    let layer = document.getElementById("tgStickerLayer");
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.id = "tgStickerLayer";
+      host.appendChild(layer);
+    }
+    if (!document.getElementById("tgStickerBar")) {
+      const bar = document.createElement("div");
+      bar.id = "tgStickerBar";
+      bar.innerHTML = `
+        ${["✨","💖","🎵","🌸","🔥","😎","🎀","⭐"].map(e => `<button type="button" class="tg-add-stk" data-e="${e}">${e}</button>`).join("")}
+        <label style="font-size:12px;">각도 <input id="tgStickerAngle" type="range" min="-180" max="180" value="0"></label>
+        <button type="button" id="tgStickerDel">삭제</button>
+        <button type="button" id="tgBgClear">배경사진 끄기</button>
+      `;
+      host.parentElement && host.parentElement.insertBefore(bar, host.nextSibling);
+      bar.querySelectorAll(".tg-add-stk").forEach(btn => {
+        btn.onclick = () => {
+          const item = { id: Date.now() + Math.random(), char: btn.dataset.e, x: 50, y: 50, deg: 0, size: 32 };
+          stickers.push(item);
+          selectedId = item.id;
+          saveStickers();
+          renderStickers();
+        };
+      });
+      const angleEl = document.getElementById("tgStickerAngle");
+      angleEl.oninput = () => {
+        const cur = stickers.find(s => s.id === selectedId);
+        if (!cur) return;
+        cur.deg = Number(angleEl.value);
+        saveStickers();
+        renderStickers();
+      };
+      document.getElementById("tgStickerDel").onclick = () => {
+        stickers = stickers.filter(s => s.id !== selectedId);
+        selectedId = stickers[0]?.id || null;
+        saveStickers();
+        renderStickers();
+      };
+      document.getElementById("tgBgClear").onclick = () => window.tgSetHomeBgPhoto("");
+    }
+    return layer;
+  }
+
+  function renderStickers() {
+    const layer = ensureStickerUI();
+    if (!layer) return;
+    layer.innerHTML = "";
+    stickers.forEach(s => {
+      const el = document.createElement("div");
+      el.className = "tg-sticker-item" + (s.id === selectedId ? " selected" : "");
+      el.textContent = s.char;
+      el.style.left = s.x + "%";
+      el.style.top = s.y + "%";
+      el.style.fontSize = (s.size || 32) + "px";
+      el.style.transform = `translate(-50%, -50%) rotate(${s.deg || 0}deg)`;
+
+      el.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        selectedId = s.id;
+        const angleEl = document.getElementById("tgStickerAngle");
+        if (angleEl) angleEl.value = s.deg || 0;
+        const rect = layer.getBoundingClientRect();
+        const move = ev => {
+          s.x = Math.max(2, Math.min(98, ((ev.clientX - rect.left) / rect.width) * 100));
+          s.y = Math.max(2, Math.min(98, ((ev.clientY - rect.top) / rect.height) * 100));
+          el.style.left = s.x + "%";
+          el.style.top = s.y + "%";
+        };
+        const up = () => {
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+          saveStickers();
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+        renderStickers();
+      });
+      layer.appendChild(el);
+    });
+  }
+
+  setInterval(renderStickers, 1200);
+})();
+</script>
+
+</body>
 </html>
