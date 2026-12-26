@@ -23,12 +23,8 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Capacitor & init Android project
         run: |
-          npm init -y || true
           npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap init TermuxGram com.termuxgram.app --web-dir public
           npx cap add android
