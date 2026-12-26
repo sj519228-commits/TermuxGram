@@ -57,6 +57,54 @@ jobs:
           CAP
           npx cap add android
           npx cap sync android
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              m = manifest.read_text(encoding="utf-8")
+              perms = [
+                  '<uses-permission android:name="android.permission.CAMERA" />',
+                  '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
+                  '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+              ]
+              for p in perms:
+                  if p not in m:
+                      m = m.replace("<application", p + "\n    <application", 1)
+              manifest.write_text(m, encoding="utf-8")
+
+          matches = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
+          if matches:
+              act = matches[0]
+              code = act.read_text(encoding="utf-8")
+              if "onPermissionRequest" not in code:
+                  import_anchor = "import com.getcapacitor.BridgeActivity;"
+                  extra_imports = (
+                      "import android.os.Bundle;\n"
+                      "import android.webkit.PermissionRequest;\n"
+                      "import com.getcapacitor.BridgeWebChromeClient;"
+                  )
+                  if import_anchor in code:
+                      code = code.replace(import_anchor, import_anchor + "\n" + extra_imports, 1)
+                  hook = (
+                      "  @Override\n"
+                      "  public void onCreate(Bundle savedInstanceState) {\n"
+                      "    super.onCreate(savedInstanceState);\n"
+                      "    if (this.bridge != null && this.bridge.getWebView() != null) {\n"
+                      "      this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {\n"
+                      "        @Override\n"
+                      "        public void onPermissionRequest(final PermissionRequest request) {\n"
+                      "          runOnUiThread(() -> request.grant(request.getResources()));\n"
+                      "        }\n"
+                      "      });\n"
+                      "    }\n"
+                      "  }\n"
+                  )
+                  idx = code.rfind("}")
+                  if idx != -1:
+                      code = code[:idx] + hook + code[idx:]
+                  act.write_text(code, encoding="utf-8")
+          EOF
 
       - name: Align Android SDK versions
         run: |
