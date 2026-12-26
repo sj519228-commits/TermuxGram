@@ -47,7 +47,11 @@ jobs:
             "webDir": "public",
           "server": {
             "url": "https://sj519228-commits.github.io/TermuxGram/",
-            "cleartext": true
+            "cleartext": true,
+          "allowNavigation": [
+            "*.trycloudflare.com",
+            "sj519228-commits.github.io"
+          ]
           }
           }
           CAP
