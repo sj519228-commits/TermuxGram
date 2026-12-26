@@ -127,7 +127,7 @@ app.post('/upload', upload.single('media'), (req, res) => {
 // 게시물 좋아요 토글 API
 app.post('/posts/:id/like', (req, res) => {
   const { id } = req.params;
-  const { author } = req.body;
+  const author = (req.body && req.body.author) ? String(req.body.author).trim() : "익명";
   const post = db.posts.find(p => p.id === id);
   if (!post) return res.status(404).json({ error: '게시물이 없습니다.' });
   if (!Array.isArray(post.likes)) post.likes = [];

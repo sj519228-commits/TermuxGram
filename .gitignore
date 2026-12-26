@@ -1,1 +1,6 @@
-public/uploads/
+node_modules/
+backups/
+data.json
+profiles.json
+*.tmp
+.DS_Store

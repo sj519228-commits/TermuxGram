@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html translate="no" class="notranslate" lang="ko">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
@@ -111,6 +111,8 @@ nav button.active{opacity:1}
 .call-controls{display:flex;gap:16px;margin-top:10px}
 .call-controls button{border:none;border-radius:50%;width:58px;height:58px;font-size:22px;color:#fff}
 </style>
+<meta name="google" content="notranslate">
+<style>.notranslate{translate:none;}</style>
 </head>
 <body>
 <header>
@@ -193,7 +195,7 @@ nav button.active{opacity:1}
 </nav>
 <script>
 const socket = io();
-let nickname = localStorage.getItem('tg_nick') || ('유저' + Math.floor(Math.random()*900+100));
+let nickname = localStorage.getItem('tg_nick') || '익명';
 document.getElementById('nickBtn').textContent = '@' + nickname;
 let currentRoom = null, currentPeer = null, pc = null, localStream = null, pendingOffer = null, pendingCaller = null, pendingCallType = 'voice';
 const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
@@ -262,7 +264,13 @@ async function deletePost(id) {
 }
 
 socket.on('new_post', loadPosts);
-socket.on('update_post', loadPosts);
+socket.on('update_post', function(post) {
+  if (window.__likingIds && post && post.id && window.__likingIds.has(String(post.id))) return;
+  clearTimeout(window.__updatePostTimer);
+  window.__updatePostTimer = setTimeout(function() {
+    if (typeof loadPosts === "function") loadPosts();
+  }, 350);
+});
 socket.on('delete_post', loadPosts);
 loadPosts();
 function createRoom() {
@@ -1177,33 +1185,64 @@ window.submitProviderLogin = async function() {
 </style>
 <script>
 window.toggleLike = async function(id) {
-  var nick = window.getMyNick ? window.getMyNick() : (localStorage.getItem('tg_nick') || '개발자');
-  var card = document.getElementById('post-' + id);
-  var btn = card ? card.querySelector('.actions button') : null;
+  if (window.__likingIds && window.__likingIds.has(String(id))) return;
+  window.__likingIds = window.__likingIds || new Set();
+  window.__likingIds.add(String(id));
+
+  var nick = (typeof window.getMyNick === "function" ? window.getMyNick() : localStorage.getItem("tg_nick")) || "익명";
+  var card = document.getElementById("post-" + id);
+  var btn = card ? card.querySelector(".actions button") : null;
   var cnt = btn ? btn.nextElementSibling : null;
 
-  // 누르자마자 먼저 빨간색/흰색 토글 (즉시 반응)
+  var prevBtnText = btn ? btn.textContent : "";
+  var prevCntText = cnt ? cnt.textContent : "";
+  var prevBtnLiked = btn ? btn.classList.contains("liked-heart") : false;
+
   if (btn) {
-    var wasLiked = btn.textContent.includes('❤️');
-    btn.textContent = wasLiked ? '🤍' : '❤️';
-    btn.classList.toggle('liked-heart', !wasLiked);
+    var wasLiked = prevBtnLiked || prevBtnText.includes("♥");
+    btn.textContent = wasLiked ? "♡" : "♥";
+    btn.classList.toggle("liked-heart", !wasLiked);
     if (cnt) {
-      var n = parseInt(cnt.textContent || '0', 10) || 0;
-      cnt.textContent = wasLiked ? Math.max(0, n - 1) : (n + 1);
-      cnt.classList.toggle('liked-heart', !wasLiked);
+      var n = parseInt(prevCntText, 10) || 0;
+      cnt.textContent = String(wasLiked ? Math.max(0, n - 1) : (n + 1));
+      cnt.classList.toggle("liked-heart", !wasLiked);
     }
   }
 
   try {
-    var res = await fetch('/posts/' + encodeURIComponent(id) + '/like', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    var res = await fetch("/posts/" + encodeURIComponent(id) + "/like", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ author: nick })
     });
-    if (res.ok && window.loadPosts) {
-      window.loadPosts();
+    var data = await res.json().catch(function() { return {}; });
+    if (!res.ok) {
+      if (btn) { btn.textContent = prevBtnText; btn.classList.toggle("liked-heart", prevBtnLiked); }
+      if (cnt) { cnt.textContent = prevCntText; cnt.classList.toggle("liked-heart", prevBtnLiked); }
+      alert(data.error || ("좋아요 실패 (" + res.status + ")"));
+      return;
     }
-  } catch (e) {}
+
+    var likesArr = Array.isArray(data.likes) ? data.likes : (data.post && Array.isArray(data.post.likes) ? data.post.likes : null);
+    if (likesArr) {
+      var isLikedNow = likesArr.indexOf(nick) !== -1;
+      if (btn) {
+        btn.textContent = isLikedNow ? "♥" : "♡";
+        btn.classList.toggle("liked-heart", isLikedNow);
+      }
+      if (cnt) {
+        cnt.textContent = String(likesArr.length);
+        cnt.classList.toggle("liked-heart", isLikedNow);
+      }
+    } else if (window.loadPosts) {
+      await window.loadPosts();
+    }
+  } catch (e) {
+    if (btn) { btn.textContent = prevBtnText; btn.classList.toggle("liked-heart", prevBtnLiked); }
+    if (cnt) { cnt.textContent = prevCntText; cnt.classList.toggle("liked-heart", prevBtnLiked); }
+  } finally {
+    window.__likingIds.delete(String(id));
+  }
 };
 </script>
 <script>
