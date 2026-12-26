@@ -1082,7 +1082,7 @@ window.saveCyProfile = async function() {
     var box = document.getElementById('cyBox');
     box.style.backgroundImage = 'none';
     (function(){
-  const bgImg = (u && (u.bgImage || u.bgUrl || u.coverImage)) || window.__tgBgImage || "";
+  const bgImg = (u && (u.bgImage || u.bgUrl || u.coverImage)) || localStorage.getItem("tg_home_bg_img") || "";
   if (bgImg) {
     box.style.backgroundColor = "transparent";
     box.style.backgroundImage = `url("${bgImg}")`;
@@ -1410,7 +1410,8 @@ window.renderChatIlchon = async function() {
   }
   sec.style.cssText = 'margin:14px 12px;padding:12px;background:#fff5f8;border:1px solid #f3c2d2;border-radius:12px;font-size:13px;color:#333;display:block;';
   // 먼저 기본 제목을 즉시 표시 (빈 박스 방지)
-  sec.innerHTML = '<div style="font-weight:700;color:#d6336c;margin-bottom:6px;">🤝 일촌 목록 (불러오는 중...)</div>';
+  if (!window.__tgIsChatTab || !window.__tgIsChatTab()) { if (sec) { sec.innerHTML = ''; sec.style.display = 'none'; } return; }
+sec.innerHTML = '<div style="font-weight:700;color:#d6336c;margin-bottom:6px;">🤝 일촌 목록 (불러오는 중...)</div>';
 
   // "접속 중인 친구" 영역 바로 아래로 이동
   var allEls = document.querySelectorAll('h1,h2,h3,h4,div,p');
@@ -1674,154 +1675,177 @@ window.forceAddShare = function() {
 setInterval(window.forceAddShare, 600);
 setTimeout(window.forceAddShare, 200);
 </script>
-<style id="tg-decor-style">
-  body:not([data-active-tab="chat"]) [data-tg-buddy-list],
-  body:not([data-active-tab="chat"]) .buddy-list-section { display: none !important; }
-  #tgStickerLayer { position: relative; width: 100%; min-height: 260px; overflow: hidden; }
-  .tg-sticker-item {
+<style id="tg-patch-v2-style">
+  #tgStickerLayer {
+    position: relative; width: 100%; min-height: 240px; overflow: hidden;
+    border-radius: 12px;
+  }
+  .tg-stk {
     position: absolute; transform-origin: center center;
     user-select: none; touch-action: none; cursor: grab; line-height: 1;
   }
-  .tg-sticker-item.selected { outline: 2px dashed #ff4d8d; border-radius: 6px; }
-  #tgStickerBar {
+  .tg-stk.active { outline: 2px dashed #ff4d8d; border-radius: 6px; }
+  #tgStickerPanel {
     display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-    padding: 8px; margin: 8px 0; background: #fff7fa; border: 1px solid #ffd0e2; border-radius: 10px;
+    padding: 8px; margin-top: 8px; background: #fff7fa;
+    border: 1px solid #ffd0e2; border-radius: 10px;
   }
 </style>
-<script id="tg-decor-script">
+<script id="tg-patch-v2-js">
 (function(){
-  // 탭 상태 동기화 (채팅 탭 외에는 일촌 목록 숨김)
-  const syncTab = () => {
-    const txt = (document.body.innerText || "");
-    const active = document.querySelector('.tab-btn.active, [data-tab].active, .nav-btn.active');
-    const key = (active && (active.dataset.tab || active.textContent || "")).toLowerCase();
-    const isChat = key.includes("채팅") || key.includes("chat") || !!document.querySelector("#chatView:not([style*='display: none']), .chat-room.active");
-    document.body.setAttribute("data-active-tab", isChat ? "chat" : "other");
-    document.querySelectorAll("*").forEach(el => {
-      if (el.children.length === 0 && el.textContent && el.textContent.includes("일촌 목록 (")) {
-        const sec = el.closest("section, div");
-        if (sec && sec.id !== "app") {
-          sec.setAttribute("data-tg-buddy-list", "1");
-          sec.style.display = isChat ? "" : "none";
-        }
-      }
-    });
+  window.__tgIsChatTab = function(){
+    const active = document.querySelector('.tab-btn.active, [data-tab].active, .nav-btn.active, button[aria-selected="true"]');
+    const t = ((active && (active.dataset.tab || active.textContent)) || "").toLowerCase();
+    if (t.includes("채팅") || t.includes("chat")) return true;
+    const chatEl = document.querySelector("#chatTab, #chatView, .chat-panel, [data-panel='chat']");
+    return !!(chatEl && chatEl.offsetParent !== null);
   };
-  setInterval(syncTab, 600);
 
-  // 배경사진 지정/해제 헬퍼 (사진 있으면 배경색 제거, 사진 지우면 배경색 복구)
-  window.tgSetHomeBgPhoto = function(dataOrUrl) {
-    window.__tgBgImage = dataOrUrl || "";
-    const box = document.querySelector("#cyworldBox, .cyworld-box, #minihomeBox, .minihome-box");
-    if (!box) return;
-    if (window.__tgBgImage) {
-      box.style.backgroundColor = "transparent";
-      box.style.backgroundImage = `url("${window.__tgBgImage}")`;
-      box.style.backgroundSize = "cover";
-      box.style.backgroundPosition = "center";
+  function findHomeHost(){
+    const candidates = ["#cyworldBox", ".cyworld-box", "#minihomeBox", ".minihome-box", "#cyworldView", "#homeBox"];
+    for (const sel of candidates) {
+      const el = document.querySelector(sel);
+      if (el && el.offsetParent !== null) return el;
+    }
+    return null;
+  }
+
+  window.tgApplyHomeBg = function(imgUrl, colorHex){
+    const host = findHomeHost();
+    if (imgUrl) {
+      localStorage.setItem("tg_home_bg_img", imgUrl);
+      if (host) {
+        host.style.backgroundColor = "transparent";
+        host.style.backgroundImage = `url("${imgUrl}")`;
+        host.style.backgroundSize = "cover";
+        host.style.backgroundPosition = "center";
+      }
     } else {
-      box.style.backgroundImage = "none";
-      const picker = document.querySelector('input[type="color"]');
-      box.style.backgroundColor = (picker && picker.value) || "#ffffff";
+      localStorage.removeItem("tg_home_bg_img");
+      const c = colorHex || (document.querySelector('input[type="color"]')?.value) || "#ffffff";
+      localStorage.setItem("tg_home_bg_color", c);
+      if (host) {
+        host.style.backgroundImage = "none";
+        host.style.backgroundColor = c;
+      }
     }
   };
 
-  // 스티커/이모지 자유 배치(좌표 % + 회전 각도 deg)
-  const STORAGE_KEY = "tg_cyworld_stickers_v1";
-  let stickers = [];
-  try { stickers = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); } catch(_) {}
-  let selectedId = null;
+  const KEY = "tg_home_stickers_v2";
+  let items = [];
+  try { items = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch(_) {}
+  let selId = items[0]?.id || null;
 
-  function saveStickers() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(stickers)); } catch(_) {}
-  }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch(_) {} };
 
-  function ensureStickerUI() {
-    const host = document.querySelector("#cyworldBox, .cyworld-box, #minihomeBox, .minihome-box");
-    if (!host) return null;
+  function syncUI(){
+    const isChat = window.__tgIsChatTab();
+    document.querySelectorAll("*").forEach(el => {
+      if (el.children.length === 0 && el.textContent && el.textContent.includes("일촌 목록")) {
+        const box = el.closest("section, div");
+        if (box && box.id !== "app") box.style.display = isChat ? "" : "none";
+      }
+    });
+
+    const host = findHomeHost();
+    if (!host) return;
+
+    const savedImg = localStorage.getItem("tg_home_bg_img") || "";
+    const savedCol = localStorage.getItem("tg_home_bg_color") || "";
+    if (savedImg) {
+      host.style.backgroundColor = "transparent";
+      host.style.backgroundImage = `url("${savedImg}")`;
+      host.style.backgroundSize = "cover";
+      host.style.backgroundPosition = "center";
+    } else if (savedCol) {
+      host.style.backgroundImage = "none";
+      host.style.backgroundColor = savedCol;
+    }
+
     let layer = document.getElementById("tgStickerLayer");
     if (!layer) {
       layer = document.createElement("div");
       layer.id = "tgStickerLayer";
       host.appendChild(layer);
     }
-    if (!document.getElementById("tgStickerBar")) {
-      const bar = document.createElement("div");
-      bar.id = "tgStickerBar";
-      bar.innerHTML = `
-        ${["✨","💖","🎵","🌸","🔥","😎","🎀","⭐"].map(e => `<button type="button" class="tg-add-stk" data-e="${e}">${e}</button>`).join("")}
-        <label style="font-size:12px;">각도 <input id="tgStickerAngle" type="range" min="-180" max="180" value="0"></label>
-        <button type="button" id="tgStickerDel">삭제</button>
-        <button type="button" id="tgBgClear">배경사진 끄기</button>
-      `;
-      host.parentElement && host.parentElement.insertBefore(bar, host.nextSibling);
-      bar.querySelectorAll(".tg-add-stk").forEach(btn => {
-        btn.onclick = () => {
-          const item = { id: Date.now() + Math.random(), char: btn.dataset.e, x: 50, y: 50, deg: 0, size: 32 };
-          stickers.push(item);
-          selectedId = item.id;
-          saveStickers();
-          renderStickers();
-        };
+    let panel = document.getElementById("tgStickerPanel");
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = "tgStickerPanel";
+      panel.innerHTML =
+        ["✨","💖","🎵","🌸","🔥","😎","🎀","⭐"].map(e => `<button type="button" class="tg-add" data-e="${e}">${e}</button>`).join("") +
+        `<label style="font-size:12px;">각도 <input id="tgAngle" type="range" min="-180" max="180" value="0"></label>` +
+        `<button type="button" id="tgDel">삭제</button>` +
+        `<button type="button" id="tgClrBg">사진 끄고 색만</button>`;
+      host.insertAdjacentElement("afterend", panel);
+
+      panel.querySelectorAll(".tg-add").forEach(b => b.onclick = () => {
+        const it = { id: Date.now() + Math.random(), e: b.dataset.e, x: 50, y: 50, deg: 0, sz: 32 };
+        items.push(it); selId = it.id; save(); renderLayer(layer);
       });
-      const angleEl = document.getElementById("tgStickerAngle");
-      angleEl.oninput = () => {
-        const cur = stickers.find(s => s.id === selectedId);
+      document.getElementById("tgAngle").oninput = (ev) => {
+        const cur = items.find(x => x.id === selId);
         if (!cur) return;
-        cur.deg = Number(angleEl.value);
-        saveStickers();
-        renderStickers();
+        cur.deg = Number(ev.target.value);
+        save(); renderLayer(layer);
       };
-      document.getElementById("tgStickerDel").onclick = () => {
-        stickers = stickers.filter(s => s.id !== selectedId);
-        selectedId = stickers[0]?.id || null;
-        saveStickers();
-        renderStickers();
+      document.getElementById("tgDel").onclick = () => {
+        items = items.filter(x => x.id !== selId);
+        selId = items[0]?.id || null;
+        save(); renderLayer(layer);
       };
-      document.getElementById("tgBgClear").onclick = () => window.tgSetHomeBgPhoto("");
+      document.getElementById("tgClrBg").onclick = () => window.tgApplyHomeBg("");
     }
-    return layer;
+    renderLayer(layer);
   }
 
-  function renderStickers() {
-    const layer = ensureStickerUI();
-    if (!layer) return;
+  function renderLayer(layer){
     layer.innerHTML = "";
-    stickers.forEach(s => {
-      const el = document.createElement("div");
-      el.className = "tg-sticker-item" + (s.id === selectedId ? " selected" : "");
-      el.textContent = s.char;
-      el.style.left = s.x + "%";
-      el.style.top = s.y + "%";
-      el.style.fontSize = (s.size || 32) + "px";
-      el.style.transform = `translate(-50%, -50%) rotate(${s.deg || 0}deg)`;
-
-      el.addEventListener("pointerdown", e => {
+    items.forEach(it => {
+      const d = document.createElement("div");
+      d.className = "tg-stk" + (it.id === selId ? " active" : "");
+      d.textContent = it.e;
+      d.style.left = it.x + "%";
+      d.style.top = it.y + "%";
+      d.style.fontSize = (it.sz || 32) + "px";
+      d.style.transform = `translate(-50%,-50%) rotate(${it.deg || 0}deg)`;
+      d.addEventListener("pointerdown", e => {
         e.preventDefault();
-        selectedId = s.id;
-        const angleEl = document.getElementById("tgStickerAngle");
-        if (angleEl) angleEl.value = s.deg || 0;
-        const rect = layer.getBoundingClientRect();
+        selId = it.id;
+        const ang = document.getElementById("tgAngle");
+        if (ang) ang.value = it.deg || 0;
+        const r = layer.getBoundingClientRect();
         const move = ev => {
-          s.x = Math.max(2, Math.min(98, ((ev.clientX - rect.left) / rect.width) * 100));
-          s.y = Math.max(2, Math.min(98, ((ev.clientY - rect.top) / rect.height) * 100));
-          el.style.left = s.x + "%";
-          el.style.top = s.y + "%";
+          it.x = Math.max(2, Math.min(98, ((ev.clientX - r.left) / r.width) * 100));
+          it.y = Math.max(2, Math.min(98, ((ev.clientY - r.top) / r.height) * 100));
+          d.style.left = it.x + "%";
+          d.style.top = it.y + "%";
         };
         const up = () => {
           window.removeEventListener("pointermove", move);
           window.removeEventListener("pointerup", up);
-          saveStickers();
+          save();
         };
         window.addEventListener("pointermove", move);
         window.addEventListener("pointerup", up);
-        renderStickers();
+        renderLayer(layer);
       });
-      layer.appendChild(el);
+      layer.appendChild(d);
     });
   }
 
-  setInterval(renderStickers, 1200);
+  document.addEventListener("change", e => {
+    const inp = e.target;
+    if (!inp || inp.tagName !== "INPUT") return;
+    if (inp.type === "color") window.tgApplyHomeBg("", inp.value);
+    if (inp.type === "file" && inp.files && inp.files[0] && inp.closest("#cyworldBox, .cyworld-box, #minihomeBox, .minihome-box, [id*='home'], [id*='cyworld']")) {
+      const fr = new FileReader();
+      fr.onload = () => window.tgApplyHomeBg(fr.result);
+      fr.readAsDataURL(inp.files[0]);
+    }
+  });
+
+  setInterval(syncUI, 800);
 })();
 </script>
 
