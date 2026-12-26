@@ -89,13 +89,7 @@ jobs:
                   hook = (
                       "  @Override\n"
                       "  public void onCreate(Bundle savedInstanceState) {\n"
-                      "    super.onCreate(savedInstanceState);
-    String[] perms = new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO};
-    java.util.List<String> req = new java.util.ArrayList<>();
-    for (String p : perms) {
-      if (androidx.core.content.ContextCompat.checkSelfPermission(this, p) != android.content.pm.PackageManager.PERMISSION_GRANTED) req.add(p);
-    }
-    if (!req.isEmpty()) androidx.core.app.ActivityCompat.requestPermissions(this, req.toArray(new String[0]), 1001);\n"
+                      "    super.onCreate(savedInstanceState);\n"
                       "    if (this.bridge != null && this.bridge.getWebView() != null) {\n"
                       "      this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {\n"
                       "        @Override\n"
