@@ -388,6 +388,20 @@ app.post('/api/friend', (req, res) => {
 
 
 // === 프로필 조회/저장 & 일촌 API (HTML 404 방지) ===
+app.get("/api/friends", (req, res) => {
+  const nick = (req.query.nick || req.query.me || "").trim();
+  let profilesMap = {};
+  try {
+    if (typeof loadData === "function") profilesMap = (loadData().profiles) || {};
+    else if (typeof readStore === "function") profilesMap = (readStore().profiles) || {};
+    else if (fs.existsSync("./profiles.json")) profilesMap = JSON.parse(fs.readFileSync("./profiles.json", "utf8"));
+    else if (fs.existsSync("./db.json")) profilesMap = (JSON.parse(fs.readFileSync("./db.json", "utf8")).profiles) || {};
+  } catch (_) {}
+  const p = profilesMap[nick] || {};
+  const friends = Array.isArray(p.friends) ? p.friends : [];
+  res.json({ ok: true, nick, friends });
+});
+
 app.get('/api/profile/:nick', (req, res) => {
   const pf = path.join(__dirname, 'profiles.json');
   const profiles = readJSON(pf, {});

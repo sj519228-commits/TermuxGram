@@ -4,3 +4,8 @@ data.json
 profiles.json
 *.tmp
 .DS_Store
+*.bak
+*.log
+public/uploads/
+push_subs.json
+vapid.json
