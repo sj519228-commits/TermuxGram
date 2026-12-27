@@ -2083,7 +2083,7 @@ window.tgSafeGetUserMedia = async function (callType) {
     ? { audio: true, video: { facingMode: 'user' } }
     : { audio: true, video: false };
   try {
-    return await navigator.mediaDevices.getUserMedia(constraints);
+    try { return await navigator.mediaDevices.getUserMedia(constraints); } catch (_) { return await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
   } catch (err) {
     const msg = String((err && (err.name || err.message)) || '');
     if (wantVideo && /NotReadable|video source|TrackStartError|Overconstrained/i.test(msg)) {
