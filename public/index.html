@@ -392,7 +392,7 @@ async function acceptCall() { try { [window.localStream, typeof localStream !== 
   document.getElementById('activeCallBtns').style.display = 'flex';
   document.getElementById('callStatus').textContent = `${currentPeer}님과 통화 중`;
   try {
-    localStream = await (typeof window.tgSafeGetUserMedia === 'function' ? window.tgSafeGetUserMedia(pendingCallType) : navigator.mediaDevices.getUserMedia({ audio: true, video: pendingCallType === 'video' })); window.localStream = localStream;
+    localStream = await window.tgAcceptMedia(pendingCallType === 'video'); window.localStream = localStream;
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
@@ -2091,6 +2091,30 @@ window.tgSafeGetUserMedia = async function (callType) {
     }
     throw err;
   }
+};
+</script>
+
+
+<script>
+window.tgAcceptMedia = async function (wantVideo) {
+  const stopOld = () => {
+    try {
+      [window.localStream, typeof localStream !== 'undefined' ? localStream : null]
+        .filter(Boolean)
+        .forEach(st => st.getTracks && st.getTracks().forEach(t => { try { t.stop(); } catch (_) {} }));
+    } catch (_) {}
+  };
+  stopOld();
+  await new Promise(r => setTimeout(r, 120));
+  if (wantVideo) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: 'user' } });
+    } catch (_) {
+      stopOld();
+      await new Promise(r => setTimeout(r, 120));
+    }
+  }
+  return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
 };
 </script>
 
