@@ -185,7 +185,6 @@ nav button.active{opacity:1}
     </div>
   </div>
 </div>
-<div id="bgCustomizeBox" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;"><label style="display:inline-flex;align-items:center;gap:6px;"><input type="radio" name="bgMode" value="color" checked onchange="setBgMode('color')"> 배경색</label><input id="bgColorPicker" type="color" value="#f5f5f5" onchange="applyBgColor(this.value)"><label style="display:inline-flex;align-items:center;gap:6px;"><input type="radio" name="bgMode" value="image" onchange="setBgMode('image')"> 사진</label><input id="bgPhotoInput" type="file" accept="image/*" onchange="applyBgPhoto(this)"><button type="button" onclick="clearBgPhoto()">사진 지우기</button></div>
 <div id="callModal">
   <h2 id="callStatus">연결 중...</h2>
   <div id="callVideos">
@@ -1879,85 +1878,6 @@ setTimeout(window.forceAddShare, 200);
 
 <script>
 (function () {
-  const KEY_MODE = 'tg_bg_mode';
-  const KEY_COLOR = 'tg_bg_color';
-  const KEY_PHOTO = 'tg_bg_photo';
-
-  function getTarget() {
-    return document.getElementById('minihompy') || document.querySelector('.minihompy') || document.body;
-  }
-
-  function renderBg() {
-    const target = getTarget();
-    const mode = localStorage.getItem(KEY_MODE) || 'color';
-    const color = localStorage.getItem(KEY_COLOR) || '#f5f5f5';
-    const photo = localStorage.getItem(KEY_PHOTO) || '';
-
-    const rColor = document.querySelector('input[name="bgMode"][value="color"]');
-    const rImage = document.querySelector('input[name="bgMode"][value="image"]');
-    const picker = document.getElementById('bgColorPicker');
-    if (rColor) rColor.checked = mode === 'color';
-    if (rImage) rImage.checked = mode === 'image';
-    if (picker) picker.value = color;
-
-    if (mode === 'image' && photo) {
-      target.style.backgroundColor = '';
-      target.style.backgroundImage = `url("${photo}")`;
-      target.style.backgroundSize = 'cover';
-      target.style.backgroundPosition = 'center';
-      target.style.backgroundRepeat = 'no-repeat';
-    } else {
-      target.style.backgroundImage = 'none';
-      target.style.backgroundColor = color;
-    }
-  }
-
-  window.setBgMode = function (mode) {
-    localStorage.setItem(KEY_MODE, mode === 'image' ? 'image' : 'color');
-    renderBg();
-  };
-
-  window.applyBgColor = function (hex) {
-    localStorage.setItem(KEY_COLOR, hex || '#f5f5f5');
-    localStorage.setItem(KEY_MODE, 'color');
-    renderBg();
-  };
-
-  window.applyBgPhoto = function (input) {
-    const file = input && input.files && input.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = function () {
-      try {
-        localStorage.setItem(KEY_PHOTO, String(reader.result || ''));
-        localStorage.setItem(KEY_MODE, 'image');
-        renderBg();
-      } catch (_) {
-        alert('사진 용량이 커서 저장하지 못했습니다. 더 작은 이미지를 선택해 주세요.');
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  window.clearBgPhoto = function () {
-    localStorage.removeItem(KEY_PHOTO);
-    const input = document.getElementById('bgPhotoInput');
-    if (input) input.value = '';
-    localStorage.setItem(KEY_MODE, 'color');
-    renderBg();
-  };
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', renderBg);
-  } else {
-    renderBg();
-  }
-})();
-</script>
-
-
-<script>
-(function () {
   let ctx = null;
   let timer = null;
   let activeKind = null;
@@ -2019,6 +1939,116 @@ setTimeout(window.forceAddShare, 200);
   };
 
   window.addEventListener('beforeunload', window.tgStopRingtone);
+})();
+</script>
+
+
+<script>
+(function () {
+  const KEY_MODE = 'tg_bg_mode';
+  const KEY_COLOR = 'tg_bg_color';
+  const KEY_PHOTO = 'tg_bg_photo';
+
+  function findDecorContainer() {
+    const candidates = [
+      '#decorModal', '#customizeModal', '#minihompyDecor', '#minihompyModal',
+      '[data-tab="decor"]', '[data-section="decor"]', '.decor-panel', '.customize-panel'
+    ];
+    for (const sel of candidates) {
+      const el = document.querySelector(sel);
+      if (el) return el;
+    }
+    const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,button,div,span'));
+    const hit = headings.find(el => {
+      const t = (el.textContent || '').trim();
+      return (t === '꾸미기' || t === '미니홈피 꾸미기') && el.closest('.modal, .popup, section, aside, [id*="modal"], [id*="decor"], [id*="mini"]');
+    });
+    return hit ? hit.closest('.modal, .popup, section, aside, [id*="modal"], [id*="decor"], [id*="mini"]') : null;
+  }
+
+  function isDecorOpen(container) {
+    if (!container) return false;
+    const style = getComputedStyle(container);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    return container.offsetParent !== null || container.classList.contains('open') || container.classList.contains('active');
+  }
+
+  function ensureBox() {
+    let box = document.getElementById('bgCustomizeBox');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'bgCustomizeBox';
+      box.style.cssText = 'display:none;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;';
+      box.innerHTML =
+        '<label style="display:inline-flex;align-items:center;gap:6px;"><input type="radio" name="bgMode" value="color" onchange="setBgMode(\'color\')"> 배경색</label>' +
+        '<input id="bgColorPicker" type="color" value="#f5f5f5" onchange="applyBgColor(this.value)">' +
+        '<label style="display:inline-flex;align-items:center;gap:6px;"><input type="radio" name="bgMode" value="image" onchange="setBgMode(\'image\')"> 사진</label>' +
+        '<input id="bgPhotoInput" type="file" accept="image/*" onchange="applyBgPhoto(this)">' +
+        '<button type="button" onclick="clearBgPhoto()">사진 지우기</button>';
+    }
+    const host = findDecorContainer();
+    if (host) {
+      if (box.parentElement !== host) host.appendChild(box);
+      box.style.display = isDecorOpen(host) ? 'flex' : 'none';
+    } else {
+      box.style.display = 'none';
+    }
+    return box;
+  }
+
+  function getTarget() {
+    return document.getElementById('minihompy') || document.querySelector('.minihompy') || document.body;
+  }
+
+  function renderBg() {
+    ensureBox();
+    const target = getTarget();
+    const mode = localStorage.getItem(KEY_MODE) || 'color';
+    const color = localStorage.getItem(KEY_COLOR) || '#f5f5f5';
+    const photo = localStorage.getItem(KEY_PHOTO) || '';
+
+    const rColor = document.querySelector('input[name="bgMode"][value="color"]');
+    const rImage = document.querySelector('input[name="bgMode"][value="image"]');
+    const picker = document.getElementById('bgColorPicker');
+    if (rColor) rColor.checked = mode === 'color';
+    if (rImage) rImage.checked = mode === 'image';
+    if (picker) picker.value = color;
+
+    if (mode === 'image' && photo) {
+      target.style.backgroundColor = '';
+      target.style.backgroundImage = `url("${photo}")`;
+      target.style.backgroundSize = 'cover';
+      target.style.backgroundPosition = 'center';
+      target.style.backgroundRepeat = 'no-repeat';
+    } else {
+      target.style.backgroundImage = 'none';
+      target.style.backgroundColor = color;
+    }
+  }
+
+  window.setBgMode = function (m) { localStorage.setItem(KEY_MODE, m === 'image' ? 'image' : 'color'); renderBg(); };
+  window.applyBgColor = function (hex) { localStorage.setItem(KEY_COLOR, hex || '#f5f5f5'); localStorage.setItem(KEY_MODE, 'color'); renderBg(); };
+  window.applyBgPhoto = function (input) {
+    const f = input && input.files && input.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = function () {
+      try { localStorage.setItem(KEY_PHOTO, String(r.result || '')); localStorage.setItem(KEY_MODE, 'image'); renderBg(); }
+      catch (_) { alert('사진 용량이 커서 저장하지 못했습니다.'); }
+    };
+    r.readAsDataURL(f);
+  };
+  window.clearBgPhoto = function () {
+    localStorage.removeItem(KEY_PHOTO);
+    const input = document.getElementById('bgPhotoInput');
+    if (input) input.value = '';
+    localStorage.setItem(KEY_MODE, 'color');
+    renderBg();
+  };
+
+  document.addEventListener('DOMContentLoaded', renderBg);
+  document.addEventListener('click', () => setTimeout(renderBg, 50));
+  renderBg();
 })();
 </script>
 
