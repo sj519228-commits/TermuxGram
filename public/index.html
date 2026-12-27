@@ -1955,5 +1955,72 @@ setTimeout(window.forceAddShare, 200);
 })();
 </script>
 
+
+<script>
+(function () {
+  let ctx = null;
+  let timer = null;
+  let activeKind = null;
+
+  function ensureCtx() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!ctx) ctx = new AC();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+
+  function playTone(freqs, durationSec, gainPeak) {
+    const c = ensureCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    freqs.forEach((f) => {
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + durationSec + 0.02);
+    });
+  }
+
+  window.tgStartRingtone = function (kind) {
+    const mode = kind === 'incoming' ? 'incoming' : 'outgoing';
+    if (activeKind === mode && timer) return;
+    window.tgStopRingtone();
+    activeKind = mode;
+
+    const pulse = () => {
+      if (mode === 'outgoing') {
+        playTone([440, 480], 0.45, 0.05);
+      } else {
+        playTone([587.33, 880], 0.18, 0.07);
+        setTimeout(() => {
+          if (activeKind === 'incoming') playTone([659.25, 987.77], 0.22, 0.07);
+        }, 220);
+      }
+    };
+
+    pulse();
+    timer = setInterval(pulse, mode === 'outgoing' ? 2200 : 1600);
+  };
+
+  window.tgStopRingtone = function () {
+    activeKind = null;
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+
+  window.addEventListener('beforeunload', window.tgStopRingtone);
+})();
+</script>
+
 </body>
 </html>
