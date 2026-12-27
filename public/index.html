@@ -190,6 +190,7 @@ nav button.active{opacity:1}
   <div id="callVideos">
     <video id="remoteVideo" autoplay playsinline></video>
     <video id="localVideo" autoplay playsinline muted></video>
+<button id="toggleLocalBtn" type="button" onclick="toggleLocalPreview()" style="position:fixed;bottom:24px;left:20px;z-index:1001;padding:8px 14px;border-radius:999px;">내 화면 숨기기</button>
   </div>
   <div id="incomingBtns" class="call-controls" style="display:none;">
     <button style="background:#2ecc71;" onclick="acceptCall()">📞</button>
@@ -366,7 +367,7 @@ async function startCall(target, callType) {
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-    pc.ontrack = e => { document.getElementById('remoteVideo').srcObject = e.streams[0]; };
+    pc.ontrack = e => { const rv = document.getElementById('remoteVideo'); const st = (e.streams && e.streams[0]) || (rv.srcObject instanceof MediaStream ? rv.srcObject : new MediaStream()); if (e.track && !st.getTracks().includes(e.track)) st.addTrack(e.track); rv.srcObject = st; rv.muted = false; rv.play().catch(() => {}); };
     pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: target, from: nickname, candidate: e.candidate }); };
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -395,7 +396,7 @@ async function acceptCall() {
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-    pc.ontrack = e => { document.getElementById('remoteVideo').srcObject = e.streams[0]; };
+    pc.ontrack = e => { const rv = document.getElementById('remoteVideo'); const st = (e.streams && e.streams[0]) || (rv.srcObject instanceof MediaStream ? rv.srcObject : new MediaStream()); if (e.track && !st.getTracks().includes(e.track)) st.addTrack(e.track); rv.srcObject = st; rv.muted = false; rv.play().catch(() => {}); };
     pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: currentPeer, from: nickname, candidate: e.candidate }); };
     await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer));
     const answer = await pc.createAnswer();
@@ -433,6 +434,8 @@ function endCallUI() {
   document.getElementById('localVideo').srcObject = null;
   document.getElementById('remoteVideo').srcObject = null;
   document.getElementById('callModal').style.display = 'none';
+function toggleLocalPreview() {const v = document.getElementById('localVideo');const b = document.getElementById('toggleLocalBtn');if (!v) return;const h = v.style.display === 'none';v.style.display = h ? '' : 'none';if (b) b.textContent = h ? '내 화면 숨기기' : '내 화면 보이기';}
+
   currentPeer = null; pendingOffer = null; pendingCaller = null;
 }
 </script>
@@ -1498,7 +1501,7 @@ window.callIlchon = function(target, mode) {
   }
   // 브라우저 알림 권한 요청 (상대방 화면에서 실시간 알림 표시용)
   if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
-    Notification.requestPermission();
+    if (window.isSecureContext) { try { Notification.requestPermission(); } catch (_) {} }
   }
   alert('📞 ' + target + '님에게 ' + label + '을 걸고 있습니다...');
 };
@@ -1546,12 +1549,12 @@ window.enableTgPush = async function() {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
       return alert('이 브라우저는 백그라운드 푸시 알림을 지원하지 않습니다. (localhost 또는 HTTPS 주소 필요)');
     }
-    var perm = await Notification.requestPermission();
+    var perm = await if (window.isSecureContext) { try { Notification.requestPermission(); } catch (_) {} }
     if (perm !== 'granted') return alert('알림 권한을 허용해야 화면이 꺼져도 연락이 옵니다.');
     var reg = await navigator.serviceWorker.register('/sw.js');
     var kRes = await (await fetch('/api/push/key')).json();
     if (!kRes.publicKey) throw new Error('VAPID 키 없음');
-    var sub = await reg.pushManager.subscribe({
+    var sub = null; if (window.isSecureContext && reg && reg.pushManager) { try { sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(kRes.publicKey)
     });
