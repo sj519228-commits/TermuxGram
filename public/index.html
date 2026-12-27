@@ -363,7 +363,7 @@ async function startCall(target, callType) {
   document.getElementById('incomingBtns').style.display = 'none';
   document.getElementById('activeCallBtns').style.display = 'flex';
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' }); window.localStream = localStream;
+    localStream = await (typeof window.tgSafeGetUserMedia === 'function' ? window.tgSafeGetUserMedia(callType) : navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' })); window.localStream = localStream;
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
@@ -386,13 +386,13 @@ socket.on('call_offer', ({ from, offer, callType }) => { if (typeof window.tgSta
   document.getElementById('activeCallBtns').style.display = 'none';
 });
 
-async function acceptCall() {
+async function acceptCall() { try { [window.localStream, typeof localStream !== 'undefined' ? localStream : null].filter(Boolean).forEach(st => st.getTracks && st.getTracks().forEach(t => { try { t.stop(); } catch (_) {} })); } catch (_) {}
   currentPeer = pendingCaller;
   document.getElementById('incomingBtns').style.display = 'none';
   document.getElementById('activeCallBtns').style.display = 'flex';
   document.getElementById('callStatus').textContent = `${currentPeer}님과 통화 중`;
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: pendingCallType === 'video' }); window.localStream = localStream;
+    localStream = await (typeof window.tgSafeGetUserMedia === 'function' ? window.tgSafeGetUserMedia(pendingCallType) : navigator.mediaDevices.getUserMedia({ audio: true, video: pendingCallType === 'video' })); window.localStream = localStream;
     document.getElementById('localVideo').srcObject = localStream;
     pc = new RTCPeerConnection(rtcConfig);
     localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
@@ -2073,6 +2073,25 @@ setTimeout(window.forceAddShare, 200);
   document.addEventListener('click', () => setTimeout(renderBg, 60));
   renderBg();
 })();
+</script>
+
+
+<script>
+window.tgSafeGetUserMedia = async function (callType) {
+  const wantVideo = callType === 'video';
+  const constraints = wantVideo
+    ? { audio: true, video: { facingMode: 'user' } }
+    : { audio: true, video: false };
+  try {
+    return await navigator.mediaDevices.getUserMedia(constraints);
+  } catch (err) {
+    const msg = String((err && (err.name || err.message)) || '');
+    if (wantVideo && /NotReadable|video source|TrackStartError|Overconstrained/i.test(msg)) {
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    }
+    throw err;
+  }
+};
 </script>
 
 </body>
