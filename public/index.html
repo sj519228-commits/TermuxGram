@@ -371,14 +371,14 @@ async function startCall(target, callType) {
     pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: target, from: nickname, candidate: e.candidate }); };
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    socket.emit('call_offer', { to: target, from: nickname, offer, callType });
+    if (typeof window.tgStartRingtone === 'function') window.tgStartRingtone('outgoing'); socket.emit('call_offer', { to: target, from: nickname, offer, callType });
   } catch (err) {
     alert('마이크/카메라 권한 오류: ' + err.message);
     endCallUI();
   }
 }
 
-socket.on('call_offer', ({ from, offer, callType }) => {
+socket.on('call_offer', ({ from, offer, callType }) => { if (typeof window.tgStartRingtone === 'function') window.tgStartRingtone('incoming');
   pendingCaller = from; pendingOffer = offer; pendingCallType = callType;
   document.getElementById('callModal').style.display = 'flex';
   document.getElementById('callStatus').textContent = `${from}님의 ${callType==='video'?'페이스톡':'보이스톡'} 수신 중`;
@@ -401,7 +401,7 @@ async function acceptCall() {
     await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer));
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    socket.emit('call_answer', { to: currentPeer, from: nickname, answer });
+    if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone(); socket.emit('call_answer', { to: currentPeer, from: nickname, answer });
   } catch (err) {
     alert('통화 수락 오류: ' + err.message);
     endCallUI();
@@ -425,10 +425,10 @@ function hangupCall() {
   if (currentPeer) socket.emit('call_hangup', { to: currentPeer, from: nickname });
   endCallUI();
 }
-socket.on('call_reject', () => { alert('상대방이 통화를 거절했습니다.'); endCallUI(); });
-socket.on('call_hangup', () => { endCallUI(); });
+if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone(); socket.on('call_reject', () => { alert('상대방이 통화를 거절했습니다.'); endCallUI(); });
+if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone(); socket.on('call_hangup', () => { endCallUI(); });
 
-function endCallUI() {
+function endCallUI() { if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone();
   if (pc) { pc.close(); pc = null; }
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
   document.getElementById('localVideo').srcObject = null;
@@ -1943,34 +1943,28 @@ setTimeout(window.forceAddShare, 200);
 </script>
 
 
+
 <script>
 (function () {
   const KEY_MODE = 'tg_bg_mode';
   const KEY_COLOR = 'tg_bg_color';
   const KEY_PHOTO = 'tg_bg_photo';
 
+  function getTarget() {
+    return document.getElementById('minihompy') || document.querySelector('.minihompy') || document.body;
+  }
+
   function findDecorContainer() {
-    const candidates = [
-      '#decorModal', '#customizeModal', '#minihompyDecor', '#minihompyModal',
-      '[data-tab="decor"]', '[data-section="decor"]', '.decor-panel', '.customize-panel'
-    ];
-    for (const sel of candidates) {
+    const sels = ['#decorModal', '#customizeModal', '#minihompyDecor', '#minihompyModal', '.decor-panel', '.customize-panel'];
+    for (const sel of sels) {
       const el = document.querySelector(sel);
       if (el) return el;
     }
-    const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,button,div,span'));
-    const hit = headings.find(el => {
+    const hit = Array.from(document.querySelectorAll('h1,h2,h3,h4,button,div,span')).find(el => {
       const t = (el.textContent || '').trim();
-      return (t === '꾸미기' || t === '미니홈피 꾸미기') && el.closest('.modal, .popup, section, aside, [id*="modal"], [id*="decor"], [id*="mini"]');
+      return (t === '꾸미기' || t === '미니홈피 꾸미기') && el.closest('[id*="modal"],[id*="decor"],[id*="mini"],.modal,.popup,section');
     });
-    return hit ? hit.closest('.modal, .popup, section, aside, [id*="modal"], [id*="decor"], [id*="mini"]') : null;
-  }
-
-  function isDecorOpen(container) {
-    if (!container) return false;
-    const style = getComputedStyle(container);
-    if (style.display === 'none' || style.visibility === 'hidden') return false;
-    return container.offsetParent !== null || container.classList.contains('open') || container.classList.contains('active');
+    return hit ? hit.closest('[id*="modal"],[id*="decor"],[id*="mini"],.modal,.popup,section') : null;
   }
 
   function ensureBox() {
@@ -1980,32 +1974,29 @@ setTimeout(window.forceAddShare, 200);
       box.id = 'bgCustomizeBox';
       box.style.cssText = 'display:none;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;';
       box.innerHTML =
-        '<label style="display:inline-flex;align-items:center;gap:6px;"><input type="radio" name="bgMode" value="color" onchange="setBgMode(\'color\')"> 배경색</label>' +
+        '<label><input type="radio" name="bgMode" value="color" onchange="setBgMode(\'color\')"> 배경색</label>' +
         '<input id="bgColorPicker" type="color" value="#f5f5f5" onchange="applyBgColor(this.value)">' +
-        '<label style="display:inline-flex;align-items:center;gap:6px;"><input type="radio" name="bgMode" value="image" onchange="setBgMode(\'image\')"> 사진</label>' +
+        '<label><input type="radio" name="bgMode" value="image" onchange="setBgMode(\'image\')"> 사진</label>' +
         '<input id="bgPhotoInput" type="file" accept="image/*" onchange="applyBgPhoto(this)">' +
         '<button type="button" onclick="clearBgPhoto()">사진 지우기</button>';
     }
     const host = findDecorContainer();
     if (host) {
       if (box.parentElement !== host) host.appendChild(box);
-      box.style.display = isDecorOpen(host) ? 'flex' : 'none';
+      const st = getComputedStyle(host);
+      box.style.display = (st.display !== 'none' && st.visibility !== 'hidden') ? 'flex' : 'none';
     } else {
       box.style.display = 'none';
     }
-    return box;
-  }
-
-  function getTarget() {
-    return document.getElementById('minihompy') || document.querySelector('.minihompy') || document.body;
   }
 
   function renderBg() {
     ensureBox();
     const target = getTarget();
-    const mode = localStorage.getItem(KEY_MODE) || 'color';
-    const color = localStorage.getItem(KEY_COLOR) || '#f5f5f5';
     const photo = localStorage.getItem(KEY_PHOTO) || '';
+    const color = localStorage.getItem(KEY_COLOR) || '#f5f5f5';
+    const savedMode = localStorage.getItem(KEY_MODE);
+    const mode = (savedMode === 'image' && photo) ? 'image' : (photo && savedMode !== 'color' ? 'image' : 'color');
 
     const rColor = document.querySelector('input[name="bgMode"][value="color"]');
     const rImage = document.querySelector('input[name="bgMode"][value="image"]');
@@ -2015,39 +2006,71 @@ setTimeout(window.forceAddShare, 200);
     if (picker) picker.value = color;
 
     if (mode === 'image' && photo) {
-      target.style.backgroundColor = '';
-      target.style.backgroundImage = `url("${photo}")`;
-      target.style.backgroundSize = 'cover';
-      target.style.backgroundPosition = 'center';
-      target.style.backgroundRepeat = 'no-repeat';
+      target.style.setProperty('background-color', 'transparent', 'important');
+      target.style.setProperty('background-image', 'url("' + photo + '")', 'important');
+      target.style.setProperty('background-size', 'cover', 'important');
+      target.style.setProperty('background-position', 'center', 'important');
+      target.style.setProperty('background-repeat', 'no-repeat', 'important');
     } else {
-      target.style.backgroundImage = 'none';
-      target.style.backgroundColor = color;
+      target.style.setProperty('background-image', 'none', 'important');
+      target.style.setProperty('background-color', color, 'important');
     }
   }
 
-  window.setBgMode = function (m) { localStorage.setItem(KEY_MODE, m === 'image' ? 'image' : 'color'); renderBg(); };
-  window.applyBgColor = function (hex) { localStorage.setItem(KEY_COLOR, hex || '#f5f5f5'); localStorage.setItem(KEY_MODE, 'color'); renderBg(); };
+  window.setBgMode = function (m) {
+    if (m === 'image' && !(localStorage.getItem(KEY_PHOTO) || '')) {
+      const inp = document.getElementById('bgPhotoInput');
+      if (inp) inp.click();
+      return;
+    }
+    localStorage.setItem(KEY_MODE, m === 'image' ? 'image' : 'color');
+    renderBg();
+  };
+
+  window.applyBgColor = function (hex) {
+    localStorage.setItem(KEY_COLOR, hex || '#f5f5f5');
+    localStorage.setItem(KEY_MODE, 'color');
+    renderBg();
+  };
+
   window.applyBgPhoto = function (input) {
     const f = input && input.files && input.files[0];
     if (!f) return;
-    const r = new FileReader();
-    r.onload = function () {
-      try { localStorage.setItem(KEY_PHOTO, String(r.result || '')); localStorage.setItem(KEY_MODE, 'image'); renderBg(); }
-      catch (_) { alert('사진 용량이 커서 저장하지 못했습니다.'); }
+    const reader = new FileReader();
+    reader.onload = function () {
+      const img = new Image();
+      img.onload = function () {
+        const c = document.createElement('canvas');
+        const maxW = 1080;
+        const scale = Math.min(1, maxW / img.width);
+        c.width = Math.max(1, Math.round(img.width * scale));
+        c.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        const dataUrl = c.toDataURL('image/jpeg', 0.72);
+        try {
+          localStorage.setItem(KEY_PHOTO, dataUrl);
+          localStorage.setItem(KEY_MODE, 'image');
+          renderBg();
+        } catch (_) {
+          alert('사진 용량이 커서 저장하지 못했습니다.');
+        }
+      };
+      img.src = String(reader.result || '');
     };
-    r.readAsDataURL(f);
+    reader.readAsDataURL(f);
   };
+
   window.clearBgPhoto = function () {
     localStorage.removeItem(KEY_PHOTO);
-    const input = document.getElementById('bgPhotoInput');
-    if (input) input.value = '';
+    const inp = document.getElementById('bgPhotoInput');
+    if (inp) inp.value = '';
     localStorage.setItem(KEY_MODE, 'color');
     renderBg();
   };
 
   document.addEventListener('DOMContentLoaded', renderBg);
-  document.addEventListener('click', () => setTimeout(renderBg, 50));
+  document.addEventListener('click', () => setTimeout(renderBg, 60));
   renderBg();
 })();
 </script>
