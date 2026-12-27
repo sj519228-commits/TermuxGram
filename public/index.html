@@ -185,6 +185,7 @@ nav button.active{opacity:1}
     </div>
   </div>
 </div>
+<div id="bgCustomizeBox" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;"><label style="display:inline-flex;align-items:center;gap:6px;"><input type="radio" name="bgMode" value="color" checked onchange="setBgMode('color')"> 배경색</label><input id="bgColorPicker" type="color" value="#f5f5f5" onchange="applyBgColor(this.value)"><label style="display:inline-flex;align-items:center;gap:6px;"><input type="radio" name="bgMode" value="image" onchange="setBgMode('image')"> 사진</label><input id="bgPhotoInput" type="file" accept="image/*" onchange="applyBgPhoto(this)"><button type="button" onclick="clearBgPhoto()">사진 지우기</button></div>
 <div id="callModal">
   <h2 id="callStatus">연결 중...</h2>
   <div id="callVideos">
@@ -1872,6 +1873,85 @@ setTimeout(window.forceAddShare, 200);
   });
 
   setInterval(syncUI, 800);
+})();
+</script>
+
+
+<script>
+(function () {
+  const KEY_MODE = 'tg_bg_mode';
+  const KEY_COLOR = 'tg_bg_color';
+  const KEY_PHOTO = 'tg_bg_photo';
+
+  function getTarget() {
+    return document.getElementById('minihompy') || document.querySelector('.minihompy') || document.body;
+  }
+
+  function renderBg() {
+    const target = getTarget();
+    const mode = localStorage.getItem(KEY_MODE) || 'color';
+    const color = localStorage.getItem(KEY_COLOR) || '#f5f5f5';
+    const photo = localStorage.getItem(KEY_PHOTO) || '';
+
+    const rColor = document.querySelector('input[name="bgMode"][value="color"]');
+    const rImage = document.querySelector('input[name="bgMode"][value="image"]');
+    const picker = document.getElementById('bgColorPicker');
+    if (rColor) rColor.checked = mode === 'color';
+    if (rImage) rImage.checked = mode === 'image';
+    if (picker) picker.value = color;
+
+    if (mode === 'image' && photo) {
+      target.style.backgroundColor = '';
+      target.style.backgroundImage = `url("${photo}")`;
+      target.style.backgroundSize = 'cover';
+      target.style.backgroundPosition = 'center';
+      target.style.backgroundRepeat = 'no-repeat';
+    } else {
+      target.style.backgroundImage = 'none';
+      target.style.backgroundColor = color;
+    }
+  }
+
+  window.setBgMode = function (mode) {
+    localStorage.setItem(KEY_MODE, mode === 'image' ? 'image' : 'color');
+    renderBg();
+  };
+
+  window.applyBgColor = function (hex) {
+    localStorage.setItem(KEY_COLOR, hex || '#f5f5f5');
+    localStorage.setItem(KEY_MODE, 'color');
+    renderBg();
+  };
+
+  window.applyBgPhoto = function (input) {
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function () {
+      try {
+        localStorage.setItem(KEY_PHOTO, String(reader.result || ''));
+        localStorage.setItem(KEY_MODE, 'image');
+        renderBg();
+      } catch (_) {
+        alert('사진 용량이 커서 저장하지 못했습니다. 더 작은 이미지를 선택해 주세요.');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  window.clearBgPhoto = function () {
+    localStorage.removeItem(KEY_PHOTO);
+    const input = document.getElementById('bgPhotoInput');
+    if (input) input.value = '';
+    localStorage.setItem(KEY_MODE, 'color');
+    renderBg();
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', renderBg);
+  } else {
+    renderBg();
+  }
 })();
 </script>
 
