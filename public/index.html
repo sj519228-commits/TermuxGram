@@ -176,7 +176,7 @@ nav button.active{opacity:1}
     <div class="chat-header">
       <button onclick="leaveRoomView()" style="background:none;border:none;font-size:16px;font-weight:700;">← 뒤로</button>
       <span id="currentRoomTitle">채팅방</span>
-      <span id="roomCallBtns" class="call-btns"></span>
+      
     </div>
     <div id="chatMessages"></div>
     <div class="chat-input-bar">
@@ -185,14 +185,7 @@ nav button.active{opacity:1}
     </div>
   </div>
 </div>
-<div id="callModal">
-  <h2 id="callStatus">연결 중...</h2>
-  <div id="callVideos">
-    <video id="remoteVideo" autoplay playsinline></video>
-    <video id="localVideo" autoplay playsinline muted></video>
-<button id="toggleLocalBtn" type="button" onclick="toggleLocalPreview()" style="position:fixed;bottom:24px;left:20px;z-index:1001;padding:8px 14px;border-radius:999px;">내 화면 숨기기</button>
-  </div>
-  <div id="incomingBtns" class="call-controls" style="display:none;">
+<div id="incomingBtns" class="call-controls" style="display:none;">
     <button style="background:#2ecc71;" onclick="acceptCall()">📞</button>
     <button style="background:#e74c3c;" onclick="rejectCall()">✖</button>
   </div>
@@ -312,7 +305,7 @@ socket.on('online_users', users => {
   const others = users.filter(u => u !== nickname);
   document.getElementById('onlineList').innerHTML = others.length ? others.map(u => {
     const dmId = 'dm_' + [nickname, u].sort().join('_');
-    return `<div class="list-item"><span onclick="openRoom('${dmId}', '${u}', '${u}')">👤 ${u}</span><span class="call-btns"><button onclick="startCall('${u}','voice')">보이스톡</button><button onclick="startCall('${u}','video')">페이스톡</button></span></div>`;
+    return `<div class="list-item"><span onclick="openRoom('${dmId}', '${u}', '${u}')">👤 ${u}</span></div>`;
   }).join('') : '<div style="font-size:13px;color:#888;padding:6px;">현재 다른 접속자가 없습니다.</div>';
 });
 
@@ -323,7 +316,7 @@ function openRoom(roomId, title, peer = null) {
   document.getElementById('chatRoomView').style.display = 'flex';
   document.getElementById('currentRoomTitle').textContent = title;
   document.getElementById('roomCallBtns').innerHTML = peer
-    ? `<button onclick="startCall('${peer}','voice')">📞</button><button onclick="startCall('${peer}','video')">🎥</button>` : '';
+    ? `` : '';
   document.getElementById('chatMessages').innerHTML = '';
   socket.emit('join_room', roomId);
 }
@@ -355,62 +348,13 @@ function sendMessage() {
   socket.emit('chat_message', { room: currentRoom, author: nickname, text });
   input.value = '';
 }
-async function startCall(target, callType) {
-  currentPeer = target;
-  pendingCallType = callType;
-  document.getElementById('callModal').style.display = 'flex';
-  document.getElementById('callStatus').textContent = `${target}님에게 ${callType==='video'?'페이스톡':'보이스톡'} 거는 중...`;
-  document.getElementById('incomingBtns').style.display = 'none';
-  document.getElementById('activeCallBtns').style.display = 'flex';
-  try {
-    localStream = await (typeof window.tgSafeGetUserMedia === 'function' ? window.tgSafeGetUserMedia(callType) : navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' })); window.localStream = localStream;
-    document.getElementById('localVideo').srcObject = localStream;
-    pc = new RTCPeerConnection(rtcConfig);
-    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-    pc.ontrack = e => { const rv = document.getElementById('remoteVideo'); const st = (e.streams && e.streams[0]) || (rv.srcObject instanceof MediaStream ? rv.srcObject : new MediaStream()); if (e.track && !st.getTracks().includes(e.track)) st.addTrack(e.track); rv.srcObject = st; rv.muted = false; rv.play().catch(() => {}); };
-    pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: target, from: nickname, candidate: e.candidate }); };
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    if (typeof window.tgStartRingtone === 'function') window.tgStartRingtone('outgoing'); socket.emit('call_offer', { to: target, from: nickname, offer, callType });
-  } catch (err) {
-    alert('마이크/카메라 권한 오류: ' + err.message);
-    endCallUI();
-  }
-}
-
-socket.on('call_offer', ({ from, offer, callType }) => { if (typeof window.tgStartRingtone === 'function') window.tgStartRingtone('incoming');
-  pendingCaller = from; pendingOffer = offer; pendingCallType = callType;
+pendingCaller = from; pendingOffer = offer; pendingCallType = callType;
   document.getElementById('callModal').style.display = 'flex';
   document.getElementById('callStatus').textContent = `${from}님의 ${callType==='video'?'페이스톡':'보이스톡'} 수신 중`;
   document.getElementById('incomingBtns').style.display = 'flex';
   document.getElementById('activeCallBtns').style.display = 'none';
 });
 
-async function acceptCall() { try { [window.localStream, typeof localStream !== 'undefined' ? localStream : null].filter(Boolean).forEach(st => st.getTracks && st.getTracks().forEach(t => { try { t.stop(); } catch (_) {} })); } catch (_) {}
-  currentPeer = pendingCaller;
-  document.getElementById('incomingBtns').style.display = 'none';
-  document.getElementById('activeCallBtns').style.display = 'flex';
-  document.getElementById('callStatus').textContent = `${currentPeer}님과 통화 중`;
-  try {
-    localStream = await window.tgAcceptMedia(pendingCallType === 'video'); window.localStream = localStream;
-    document.getElementById('localVideo').srcObject = localStream;
-    pc = new RTCPeerConnection(rtcConfig);
-    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-    pc.ontrack = e => { const rv = document.getElementById('remoteVideo'); const st = (e.streams && e.streams[0]) || (rv.srcObject instanceof MediaStream ? rv.srcObject : new MediaStream()); if (e.track && !st.getTracks().includes(e.track)) st.addTrack(e.track); rv.srcObject = st; rv.muted = false; rv.play().catch(() => {}); };
-    pc.onicecandidate = e => { if (e.candidate) socket.emit('ice_candidate', { to: currentPeer, from: nickname, candidate: e.candidate }); };
-    await pc.setRemoteDescription(new RTCSessionDescription(pendingOffer));
-    const answer = await pc.createAnswer();
-    await pc.setLocalDescription(answer);
-    if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone(); socket.emit('call_answer', { to: currentPeer, from: nickname, answer });
-  } catch (err) {
-    alert('통화 수락 오류: ' + err.message);
-    endCallUI();
-  }
-}
-
-socket.on('call_answer', async ({ from, answer }) => {
-  document.getElementById('callStatus').textContent = `${from}님과 통화 중`;
-  if (pc) await pc.setRemoteDescription(new RTCSessionDescription(answer));
 });
 
 socket.on('ice_candidate', async ({ candidate }) => {
@@ -425,19 +369,9 @@ function hangupCall() {
   if (currentPeer) socket.emit('call_hangup', { to: currentPeer, from: nickname });
   endCallUI();
 }
-if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone(); socket.on('call_reject', () => { alert('상대방이 통화를 거절했습니다.'); endCallUI(); });
-if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone(); socket.on('call_hangup', () => { endCallUI(); });
+if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone(); endCallUI(); });
+if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone(); });
 
-function endCallUI() { if (typeof window.tgStopRingtone === 'function') window.tgStopRingtone();
-  if (pc) { pc.close(); pc = null; }
-  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
-  document.getElementById('localVideo').srcObject = null;
-  document.getElementById('remoteVideo').srcObject = null;
-  document.getElementById('callModal').style.display = 'none';
-function toggleLocalPreview() {const v = document.getElementById('localVideo');const b = document.getElementById('toggleLocalBtn');if (!v) return;const h = v.style.display === 'none';v.style.display = h ? '' : 'none';if (b) b.textContent = h ? '내 화면 숨기기' : '내 화면 보이기';}
-
-  currentPeer = null; pendingOffer = null; pendingCaller = null;
-}
 </script>
 
 <script>
@@ -1878,74 +1812,6 @@ setTimeout(window.forceAddShare, 200);
 
 <script>
 (function () {
-  let ctx = null;
-  let timer = null;
-  let activeKind = null;
-
-  function ensureCtx() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    if (!ctx) ctx = new AC();
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    return ctx;
-  }
-
-  function playTone(freqs, durationSec, gainPeak) {
-    const c = ensureCtx();
-    if (!c) return;
-    const now = c.currentTime;
-    freqs.forEach((f) => {
-      const osc = c.createOscillator();
-      const gain = c.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
-      osc.connect(gain);
-      gain.connect(c.destination);
-      osc.start(now);
-      osc.stop(now + durationSec + 0.02);
-    });
-  }
-
-  window.tgStartRingtone = function (kind) {
-    const mode = kind === 'incoming' ? 'incoming' : 'outgoing';
-    if (activeKind === mode && timer) return;
-    window.tgStopRingtone();
-    activeKind = mode;
-
-    const pulse = () => {
-      if (mode === 'outgoing') {
-        playTone([440, 480], 0.45, 0.05);
-      } else {
-        playTone([587.33, 880], 0.18, 0.07);
-        setTimeout(() => {
-          if (activeKind === 'incoming') playTone([659.25, 987.77], 0.22, 0.07);
-        }, 220);
-      }
-    };
-
-    pulse();
-    timer = setInterval(pulse, mode === 'outgoing' ? 2200 : 1600);
-  };
-
-  window.tgStopRingtone = function () {
-    activeKind = null;
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  };
-
-  window.addEventListener('beforeunload', window.tgStopRingtone);
-})();
-</script>
-
-
-
-<script>
-(function () {
   const KEY_MODE = 'tg_bg_mode';
   const KEY_COLOR = 'tg_bg_color';
   const KEY_PHOTO = 'tg_bg_photo';
@@ -2076,46 +1942,13 @@ setTimeout(window.forceAddShare, 200);
 </script>
 
 
-<script>
-window.tgSafeGetUserMedia = async function (callType) {
-  const wantVideo = callType === 'video';
-  const constraints = wantVideo
-    ? { audio: true, video: { facingMode: 'user' } }
-    : { audio: true, video: false };
-  try {
-    try { return await navigator.mediaDevices.getUserMedia(constraints); } catch (_) { return await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
-  } catch (err) {
-    const msg = String((err && (err.name || err.message)) || '');
-    if (wantVideo && /NotReadable|video source|TrackStartError|Overconstrained/i.test(msg)) {
-      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    }
-    throw err;
-  }
-};
-</script>
-
 
 <script>
-window.tgAcceptMedia = async function (wantVideo) {
-  const stopOld = () => {
-    try {
-      [window.localStream, typeof localStream !== 'undefined' ? localStream : null]
-        .filter(Boolean)
-        .forEach(st => st.getTracks && st.getTracks().forEach(t => { try { t.stop(); } catch (_) {} }));
-    } catch (_) {}
-  };
-  stopOld();
-  await new Promise(r => setTimeout(r, 120));
-  if (wantVideo) {
-    try {
-      return await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: 'user' } });
-    } catch (_) {
-      stopOld();
-      await new Promise(r => setTimeout(r, 120));
-    }
-  }
-  return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-};
+window.startCall = function () {};
+window.acceptCall = function () {};
+window.endCallUI = function () {};
+window.tgStartRingtone = function () {};
+window.tgStopRingtone = function () {};
 </script>
 
 </body>
